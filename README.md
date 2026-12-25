@@ -7,6 +7,7 @@ Integration für Home Assistant: verteilt nicht zeitkritische Einsätze (Keller 
 - **Tablets:** zugewiesene Einsätze mit Navigation, Status 1–6 und 0, vordefinierten und eigenen Rückmeldungen. Im Funkloch werden Meldungen gespeichert und später nachgesendet.
 - **Antwortpflicht:** Bei jeder Zuweisung kommt eine kritische Meldung mit Ansage aufs Tablet (Companion-App, Android). Sie wird jede Minute wiederholt, höchstens zehnmal, bis jemand „Verstanden“, „Status 3“ oder „Nicht möglich“ antwortet. Antworten, Absagen und ausbleibende Antworten stehen im Dashboard der EAFüSt.
 - **Externe Kräfte:** eigene Seite je Einheit mit Link und Passwort, ohne HA-Konto.
+- **AAO-Hinweis (optional):** beim Anlegen eines Einsatzes Stichwort suchen und sehen, was die Alarm- und Ausrückeordnung fordert, ebenso im Einsatz und beim Zuweisen.
 - **Bilder je Einsatz:** Foto mit der Kamera des Geräts oder aus der Galerie, am Tablet, auf der externen Seite und in der EAFüSt. Im Funkloch bleiben Bilder im Browser gespeichert und gehen später raus.
 - **Anleitungen:** eingebaut in alle drei Karten und in die externe Seite.
 
@@ -33,6 +34,12 @@ Alle Karten für Ansichten vom Typ „Panel“.
 - Eine Einheit sieht nur ihre Einsätze. Beschriftete Meldernamen („Melder: …“) und Telefonnummern werden entfernt. Namen ohne Beschriftung im Fließtext erkennt der Filter nicht, dafür lässt sich der Text für Externe je Einsatz ändern.
 - Sperren, neues Passwort oder neuer Link beenden offene Anmeldungen sofort.
 - Status 0 geht nur an die EAFüSt, nicht an die Leitstelle. Die Seite weist darauf hin.
+
+## AAO-Hinweis
+
+Die AAO der Leitstelle ist ein internes Dokument und liegt nicht in diesem Repository. Mit einer eigenen Datei `quelle/aao.json` erzeugt `bauen.py` zusätzlich `karten/eafuest-aao.js` (beide in `.gitignore`), einzubinden als Dashboard-Ressource. Ohne sie funktionieren alle Karten wie bisher.
+
+Aufbau: `{titel, version, stand, listen: [[…]], eintraege: [{s, w, p, t, k, a, b, f, m, v, r, q}]}` mit Stichwort, Schlagwort, Seite, Erläuterung und Verweisen auf `listen` für Kräfte, zusätzliche Kräfte, Autobahn, Führung, Module, Verständigung, Rettungsdienst. `q` verweist auf einen vergleichbaren Eintrag.
 
 ## Bilder
 

@@ -38,6 +38,12 @@ for datei, inhalt in {
     "eafuest-tablet.js": ohne(karten, "LEITSTELLE")
     .replace("/*__GEMEINSAM__*/", js)
     .replace("/*__HILFE__*/", ohne(ohne(hilfe, "EXTERN"), "LEITSTELLE")),
+    # Die AAO ist ein internes Dokument der Leitstelle: aao.json bleibt lokal (.gitignore), ohne sie entfällt die Datei.
+    **(
+        {"eafuest-aao.js": lies("aao.js").replace("/*__AAO__*/", lies("aao.json"))}
+        if (HIER / "aao.json").exists()
+        else {}
+    ),
 }.items():
     fertig = (
         "\n".join(z.lstrip() for z in inhalt.replace("__VERSION__", VERSION).splitlines() if z.strip()) + "\n"

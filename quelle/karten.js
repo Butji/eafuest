@@ -120,6 +120,7 @@ const kopieren = async (text) => {
 };
 
 /*LEITSTELLE>*/
+const aao = (e) => (window.EAF_AAO ? window.EAF_AAO.block(e) : "");
 /* ---------------------------------------------------------------- Disposition */
 class Dispo extends Basis {
   stil() { return `
@@ -251,7 +252,7 @@ class Dispo extends Basis {
       const d = quelle.d, e = d.einsaetze.get(k); if (!e) return null;
       const vor = d.einheiten.find((x) => x.art !== "fahrzeug" && e.ort && x.name.toLowerCase().includes(e.ort.toLowerCase()));
       const knopf = (x, v) => { const n = lage(d, x.id); return `<button data-e="${esc(x.id)}" class="${an.has(x.id) ? "an" : ""}${v ? " vor" : ""}" aria-pressed="${an.has(x.id)}">${marke(x.status, true)}<span>${esc(x.name)}<small>${ab.has(x.id) ? "hat abgelehnt" : n ? `${n} offen` : x.status === 6 ? "nicht bereit" : "frei"}</small></span></button>`; };
-      return `<h2>Zuweisen</h2><p><b>${esc(e.stichwort)}</b><br>${esc(e.adresse)}</p>${vor ? `<h3>Zuständiger Ort</h3><div class="wahl">${knopf(vor, true)}</div>` : ""}
+      return `<h2>Zuweisen</h2><p><b>${esc(e.stichwort)}</b><br>${esc(e.adresse)}</p>${aao(e)}${vor ? `<h3>Zuständiger Ort</h3><div class="wahl">${knopf(vor, true)}</div>` : ""}
         ${Object.entries(ARTEN).map(([a, t]) => { const l = d.einheiten.filter((x) => x.art === a && x !== vor); return l.length ? `<h3>${t}</h3><div class="wahl">${l.map((x) => knopf(x)).join("")}</div>` : ""; }).join("")}
         <div class="reihe"><button data-zu>Abbrechen</button><button class="blau" data-ok="1">Zuweisen${an.size ? ` (${an.size})` : ""}</button></div>`;
     }, async (x, _d, malen) => {
@@ -268,7 +269,7 @@ class Dispo extends Basis {
         ${e.pruefen ? '<p><i class="pruefen">Bitte prüfen</i> Das Protokoll ließ sich nicht vollständig auslesen.</p>' : ""}
         ${e.alarmtext ? `<p class="text">${esc(e.alarmtext)}</p>` : ""}
         <dl>${[["Stand", STAND[e.stand]], ["Nummer", e.nummer], ["Zeit", wann(e.zeit)], ["Art", e.beschreibung], ["Objekt", e.objekt], ["Kategorie", e.kategorie], ["Zusatz", e.zusatz], ["Lagemeldungen", e.lagemeldungen]].filter((x) => x[1]).map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join("")}</dl>
-        <h3>Einheiten</h3>${e.zuweisungen.map((z) => { const u = einheit(d, z); return `<div class="zf">${marke(z.status)}<span>${esc(u.name)}<small>${z.status === FERTIG ? `beendet ${wann(z.ende)}` : [["zugewiesen", z.seit], [nein(z) ? `nicht möglich${z.antwort.grund ? ` (${esc(z.antwort.grund)})` : ""}` : "verstanden", z.antwort && z.antwort.zeit], ["übernommen", z.t3], ["vor Ort", z.t4]].filter((x) => x[1]).map((x) => `${x[0]} ${wann(x[1])}`).join(" · ")}${wartet(z) ? ` · <b>keine Antwort</b>${z.meldung ? `, Tablet ${z.meldung.anzahl}× gerufen, zuletzt ${wann(z.meldung.zuletzt)}${z.meldung.ok ? "" : ", nicht zustellbar"}` : u.meldet_an ? "" : ", kein Tablet hinterlegt"}` : ""}</small></span>${zu || fest ? "" : `${wartet(z) && u.meldet_an ? `<button data-erinnern="${esc(z.e)}">Erneut melden</button>` : ""}<button data-melden="${esc(z.e)}">Status</button>`}</div>`; }).join("") || '<p class="leise">Noch keine Einheit zugewiesen.</p>'}
+        ${aao(e)}<h3>Einheiten</h3>${e.zuweisungen.map((z) => { const u = einheit(d, z); return `<div class="zf">${marke(z.status)}<span>${esc(u.name)}<small>${z.status === FERTIG ? `beendet ${wann(z.ende)}` : [["zugewiesen", z.seit], [nein(z) ? `nicht möglich${z.antwort.grund ? ` (${esc(z.antwort.grund)})` : ""}` : "verstanden", z.antwort && z.antwort.zeit], ["übernommen", z.t3], ["vor Ort", z.t4]].filter((x) => x[1]).map((x) => `${x[0]} ${wann(x[1])}`).join(" · ")}${wartet(z) ? ` · <b>keine Antwort</b>${z.meldung ? `, Tablet ${z.meldung.anzahl}× gerufen, zuletzt ${wann(z.meldung.zuletzt)}${z.meldung.ok ? "" : ", nicht zustellbar"}` : u.meldet_an ? "" : ", kein Tablet hinterlegt"}` : ""}</small></span>${zu || fest ? "" : `${wartet(z) && u.meldet_an ? `<button data-erinnern="${esc(z.e)}">Erneut melden</button>` : ""}<button data-melden="${esc(z.e)}">Status</button>`}</div>`; }).join("") || '<p class="leise">Noch keine Einheit zugewiesen.</p>'}
         ${fest ? "" : `<div class="reihe"><button class="blau" data-tun="zuweisen">${e.zuweisungen.length ? "Zuweisung ändern" : "Zuweisen"}</button><button data-tun="felder">Bearbeiten</button><button data-tun="${zu ? "oeffnen" : "erledigt"}">${zu ? "Wieder öffnen" : "Als erledigt abschließen"}</button></div>
         <h3>Eintrag der EAFüSt</h3><textarea data-feld="notiz" rows="2" maxlength="1000" placeholder="Text"></textarea><div class="reihe"><button data-tun="hinweis">An Einheiten senden</button><button data-tun="notiz">Nur intern notieren</button></div>`}
         ${e.bilder && (e.bilder.length || !fest) ? `<h3>Bilder${e.bilder.length ? ` (${e.bilder.length})` : ""}</h3>${fest ? "" : '<div class="fotos"><button data-tun="bild">Bild hinzufügen</button></div>'}${EAF.bildListe(e.bilder, e.id, (b) => (b.e ? einheit(d, b).name : "EAFüSt"))}` : ""}
@@ -321,7 +322,7 @@ class Dispo extends Basis {
   }
   felder(e) {
     const f = [["stichwort", "Stichwort"], ["adresse", "Adresse (Straße Nr, PLZ Ort)"], ["objekt", "Objekt"], ["beschreibung", "Art"]];
-    this.fenster(() => `<h2>${e ? "Einsatz bearbeiten" : "Einsatz anlegen"}</h2><div class="felder">${f.map(([k, t]) => `<label>${t}<input data-feld="${k}" maxlength="250" value="${esc(e ? e[k] : "")}"></label>`).join("")}<label>Text<textarea data-feld="alarmtext" rows="4" maxlength="4000">${esc(e ? e.alarmtext : "")}</textarea></label>
+    const dlg = this.fenster(() => `<h2>${e ? "Einsatz bearbeiten" : "Einsatz anlegen"}</h2><div class="felder">${f.map(([k, t]) => `<label>${t}<input data-feld="${k}" maxlength="250" value="${esc(e ? e[k] : "")}"></label>${k === "stichwort" ? "<div data-aao></div>" : ""}`).join("")}<label>Text<textarea data-feld="alarmtext" rows="4" maxlength="4000">${esc(e ? e.alarmtext : "")}</textarea></label>
       ${e ? `<label>Text für externe Kräfte. Beschriftete Meldernamen und Telefonnummern sind schon entfernt.<textarea data-feld="extern" rows="4" maxlength="4000">${esc(e.text_extern ?? e.text_automatisch)}</textarea></label>` : ""}</div>
       <div class="reihe"><button data-zu>Abbrechen</button><button class="blau" data-ok="1">Speichern</button></div>`,
     async (x, dlg) => {
@@ -331,6 +332,7 @@ class Dispo extends Basis {
       if (e && ext !== (e.text_extern ?? e.text_automatisch).trim()) w.text_extern = ext;
       return !!await this.tu("eafuest/einsatz", e ? { aktion: "aendern", einsatz: e.id, werte: w } : { aktion: "neu", werte: w }, e ? "Gespeichert" : "Einsatz angelegt");
     });
+    if (window.EAF_AAO) window.EAF_AAO.feld(dlg);
   }
   async pdf(dateien) {
     const z = {}; let letzter = "";
