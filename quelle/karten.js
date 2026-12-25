@@ -1,10 +1,13 @@
 // EAFüSt-Karten für Home Assistant (FF Naila) – erstellt von Claude
 // Karten: eafuest-dispo-card (Einsätze verteilen), eafuest-einheiten-card (Einheiten, Links, Passwörter) in
-// eafuest-leitstelle.js; eafuest-einsaetze-card (Fahrzeug-Tablet) in eafuest-tablet.js. Daten kommen aus der Integration „EAFüSt“ (GitHub Butji/eafuest).
+// eafuest-leitstelle.js; eafuest-einsaetze-card (Fahrzeug-Tablet) in eafuest-tablet.js. Anleitungen der EAFüSt in eafuest-anleitung.js. Daten kommen aus der Integration „EAFüSt“ (GitHub Butji/eafuest).
 // Quelle: Ordner „quelle“ im Repository, zusammengesetzt mit bauen.py.
 (() => {
 const VERSION = "__VERSION__";
 /*__GEMEINSAM__*/
+/*TABLET>*/
+/*__HILFE__*/
+/*<TABLET*/
 const CSS = `/*__CSS__*/`;
 const { STATUS, FERTIG, esc, uhr, wann, marke, frage, daneben, lesen, merken, signal } = EAF;
 const nein = (z) => !!z.antwort && z.antwort.art === "nein", wartet = (z) => z.antwort === null && z.status == null; // ohne Feld: Integration vor 0.2
@@ -51,6 +54,21 @@ const quelle = {
     this.sagen();
   },
   sagen() { if (this.plan) return; this.plan = requestAnimationFrame(() => { this.plan = null; this.hoerer.forEach((k) => k.neu()); }); },
+  // Bilder kommen mit der HA-Anmeldung, deshalb nicht direkt als <img src>.
+  bildCache: new Map(),
+  bildUrl(pfad, groesse) {
+    const k = `${pfad}/${groesse}`; if (this.bildCache.has(k)) return this.bildCache.get(k);
+    const p = this.hass.fetchWithAuth(`/api/eafuest_bild/${k}`).then(async (r) => { if (!r.ok) throw new Error("Bild nicht geladen"); return URL.createObjectURL(await r.blob()); });
+    p.catch(() => this.bildCache.delete(k)); this.bildCache.set(k, p);
+    if (this.bildCache.size > 300) { const [a, b] = this.bildCache.entries().next().value; this.bildCache.delete(a); b.then((u) => URL.revokeObjectURL(u), () => {}); }
+    return p;
+  },
+  async bildSenden(einsatz, blob, mehr) {
+    if (this.hass.connected === false) throw new Error("Keine Verbindung zu Home Assistant");
+    const r = await this.hass.fetchWithAuth(`/api/eafuest_bild/${einsatz}?${new URLSearchParams(mehr)}`, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob, signal: AbortSignal.timeout(90000) });
+    if (r.ok) return; let j = {}; try { j = await r.json(); } catch (e) { /* keine Antwort */ }
+    throw Object.assign(new Error(j.fehler || j.message || `Fehler ${r.status}`), { endgueltig: [400, 403, 409, 413].includes(r.status) });
+  },
   async ruf(befehl, daten = {}) {
     const h = this.hass;
     if (!h || h.connected === false) throw new Error("Keine Verbindung zu Home Assistant");
@@ -83,6 +101,9 @@ class Basis extends HTMLElement {
     let t = this._w.querySelector(".eaf-toast"); if (!t) { t = document.createElement("div"); t.className = "eaf-toast"; t.setAttribute("role", "status"); this._w.append(t); }
     t.textContent = text; t.classList.toggle("rot", !!rot); t.hidden = false; clearTimeout(this._tt); this._tt = setTimeout(() => { t.hidden = true; }, rot ? 8000 : 3500);
   }
+  /*LEITSTELLE>*/
+  anleitung(wo) { frage(this._w, `<div class="kopfz"><h2>Anleitung</h2><button data-w="">Schließen</button></div>${window.EAF_HILFE ? window.EAF_HILFE.dispo(wo) : "<p>Die Anleitung lädt noch. Bitte gleich noch einmal öffnen.</p>"}`, "gross"); }
+  /*<LEITSTELLE*/
   async tu(befehl, daten, ok) {
     try { const r = await quelle.ruf(befehl, daten); if (ok) this.toast(ok); return r === undefined || r === null ? true : r; }
     catch (e) { this.toast(e.message || "Das hat nicht geklappt", true); return false; }
@@ -123,7 +144,7 @@ class Dispo extends Basis {
     .vorschau { background: var(--eaf-feld); border-radius: 14px; padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; } .kopfz { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; } .kopfz button { flex: none; }`; }
   aufbau() {
     this._r = "neu"; this._ort = null; this._zeig = "laufend";
-    this._w.innerHTML = `<div class="inhalt-aussen"><div class="leiste"><h1>Einsätze</h1><span class="post"></span><button data-a="hand">Einsatz anlegen</button><button data-a="pdf">PDF einlesen</button><button data-a="mehr">Mehr</button></div><div class="wuensche"></div>
+    this._w.innerHTML = `<div class="inhalt-aussen"><div class="leiste"><h1>Einsätze</h1><span class="post"></span><button data-a="hand">Einsatz anlegen</button><button data-a="pdf">PDF einlesen</button><button data-a="mehr">Mehr</button><button data-a="hilfe">Anleitung</button></div><div class="wuensche"></div>
       <div class="reiter"></div><div class="spalten"><div class="spalte" data-sp="neu"></div><div class="spalte" data-sp="laufend"></div><div class="spalte" data-sp="einheiten"></div></div></div><input type="file" accept="application/pdf,.pdf" multiple hidden>`;
     const b = this._w.querySelector(".inhalt-aussen");
     new ResizeObserver(() => b.classList.toggle("schmal", b.clientWidth < 900)).observe(b);
@@ -183,7 +204,7 @@ class Dispo extends Basis {
     const text = [e.alarmtext, e.objekt].filter((t) => t && t !== e.stichwort).join(" · ");
     return `<article class="ek ${e.stand}"><button class="inhalt" data-einsatz="${esc(e.id)}"><span class="z1"><span>${wann(e.zeit)}${e.stand === "neu" && min < 600 ? ` · seit ${min} min` : ""}</span><span>${e.stand === "neu" ? esc(e.nummer) : STAND[e.stand]}</span></span>
       <strong>${e.pruefen ? '<i class="pruefen">Bitte prüfen</i> ' : ""}${esc(e.stichwort)}</strong><span>${esc(e.adresse || "Keine Adresse")}</span>${text ? `<span class="t">${esc(text)}</span>` : ""}${rm ? `<span class="rm"><b>${wann(rm.t)}</b> ${esc(einheit(d, rm).name)}: ${esc(rm.text)}</span>` : ""}
-      ${e.zuweisungen.length ? `<span class="chips">${e.zuweisungen.map((z) => this.chip(d, z)).join("")}</span>` : ""}</button>
+      ${(e.bilder || []).length ? `<span class="rm">${e.bilder.length === 1 ? "1 Bild" : `${e.bilder.length} Bilder`}</span>` : ""}${e.zuweisungen.length ? `<span class="chips">${e.zuweisungen.map((z) => this.chip(d, z)).join("")}</span>` : ""}</button>
       ${e.stand === "neu" ? `<button class="zu blau" data-zuweisen="${esc(e.id)}">Zuweisen</button>` : ""}</article>`;
   }
   async klick(ev) {
@@ -199,6 +220,7 @@ class Dispo extends Basis {
     else if (x.a === "hand") this.felder(null);
     else if (x.a === "pdf") this._w.querySelector("input[type=file]").click();
     else if (x.a === "mehr") this.mehr();
+    else if (x.a === "hilfe") this.anleitung("einsaetze");
   }
   // Fenster mit eigenem Ablauf; html wird bei neuen Daten nachgezogen, solange niemand tippt.
   fenster(inhalt, aktion, gross) {
@@ -208,7 +230,7 @@ class Dispo extends Basis {
       const h = inhalt(); if (h === null) { d.close(); return; }
       if (h === letzte || (!zwang && d.querySelector(":is(input,textarea,select):focus"))) return;
       const alt = {}; d.querySelectorAll("[data-feld]").forEach((f) => { alt[f.dataset.feld] = f.value; });
-      const s = d.scrollTop; letzte = h; d.innerHTML = h; d.scrollTop = s;
+      const s = d.scrollTop; letzte = h; d.innerHTML = h; d.scrollTop = s; EAF.bilderFuellen(d, (p, g) => quelle.bildUrl(p, g));
       d.querySelectorAll("[data-feld]").forEach((f) => { if (alt[f.dataset.feld] !== undefined) f.value = alt[f.dataset.feld]; });
     };
     const vorher = this._offen; this._offen = () => malen(false);
@@ -239,7 +261,7 @@ class Dispo extends Basis {
     }, true);
   }
   einsatz(k, fest) {
-    const VT = { antwort: "", eingang: "Eingegangen", protokoll: "", geaendert: "Angaben geändert", zugewiesen: "zugewiesen", abgezogen: "abgezogen", erledigt: "Einsatz erledigt", geoeffnet: "Einsatz wieder geöffnet" };
+    const VT = { antwort: "", eingang: "Eingegangen", protokoll: "", geaendert: "Angaben geändert", zugewiesen: "zugewiesen", abgezogen: "abgezogen", erledigt: "Einsatz erledigt", geoeffnet: "Einsatz wieder geöffnet", bild: "Bild aufgenommen", bild_weg: "Bild gelöscht" };
     this.fenster(() => {
       const d = quelle.d, e = fest || d.einsaetze.get(k); if (!e) return null; const zu = e.stand === "erledigt";
       return `<div class="kopfz"><h2>${esc(e.stichwort)}</h2><button data-zu>Schließen</button></div><p>${esc(e.adresse || "Keine Adresse")}${e.adresse ? ` · <a style="color:var(--eaf-link)" href="${esc(EAF.navi(e.adresse))}" target="_blank" rel="noopener noreferrer">Karte</a>` : ""}</p>
@@ -249,12 +271,18 @@ class Dispo extends Basis {
         <h3>Einheiten</h3>${e.zuweisungen.map((z) => { const u = einheit(d, z); return `<div class="zf">${marke(z.status)}<span>${esc(u.name)}<small>${z.status === FERTIG ? `beendet ${wann(z.ende)}` : [["zugewiesen", z.seit], [nein(z) ? `nicht möglich${z.antwort.grund ? ` (${esc(z.antwort.grund)})` : ""}` : "verstanden", z.antwort && z.antwort.zeit], ["übernommen", z.t3], ["vor Ort", z.t4]].filter((x) => x[1]).map((x) => `${x[0]} ${wann(x[1])}`).join(" · ")}${wartet(z) ? ` · <b>keine Antwort</b>${z.meldung ? `, Tablet ${z.meldung.anzahl}× gerufen, zuletzt ${wann(z.meldung.zuletzt)}${z.meldung.ok ? "" : ", nicht zustellbar"}` : u.meldet_an ? "" : ", kein Tablet hinterlegt"}` : ""}</small></span>${zu || fest ? "" : `${wartet(z) && u.meldet_an ? `<button data-erinnern="${esc(z.e)}">Erneut melden</button>` : ""}<button data-melden="${esc(z.e)}">Status</button>`}</div>`; }).join("") || '<p class="leise">Noch keine Einheit zugewiesen.</p>'}
         ${fest ? "" : `<div class="reihe"><button class="blau" data-tun="zuweisen">${e.zuweisungen.length ? "Zuweisung ändern" : "Zuweisen"}</button><button data-tun="felder">Bearbeiten</button><button data-tun="${zu ? "oeffnen" : "erledigt"}">${zu ? "Wieder öffnen" : "Als erledigt abschließen"}</button></div>
         <h3>Eintrag der EAFüSt</h3><textarea data-feld="notiz" rows="2" maxlength="1000" placeholder="Text"></textarea><div class="reihe"><button data-tun="hinweis">An Einheiten senden</button><button data-tun="notiz">Nur intern notieren</button></div>`}
+        ${e.bilder && (e.bilder.length || !fest) ? `<h3>Bilder${e.bilder.length ? ` (${e.bilder.length})` : ""}</h3>${fest ? "" : '<div class="fotos"><button data-tun="bild">Bild hinzufügen</button></div>'}${EAF.bildListe(e.bilder, e.id, (b) => (b.e ? einheit(d, b).name : "EAFüSt"))}` : ""}
         <h3>So sehen externe Kräfte den Text</h3><div class="vorschau">${esc(e.text_extern ?? e.text_automatisch) || '<span class="leise">Kein Text, nur Stichwort und Adresse.</span>'}</div>
         <h3>Verlauf</h3><ul class="verlauf">${[...e.verlauf].reverse().map((v) => { const n = v.e ? esc(einheit(d, v).name) : ""; const t = v.art === "antwort" ? (v.antwort === "nein" ? `Nicht möglich${v.text ? `: ${v.text}` : ""}` : "Verstanden") : v.art === "status" ? `Status ${v.status} · ${STATUS[v.status]}${v.fertig ? " · beendet" : ""}` : v.art === "hinweis" ? `An Einheiten: ${v.text}` : v.art === "notiz" ? `Intern: ${v.text}` : v.text || VT[v.art] || v.art; return `<li><b>${wann(v.t)}</b><span>${n ? `${n}: ` : ""}${esc(t)} <em>${esc(v.von)}</em></span></li>`; }).join("")}</ul>
         ${fest ? "" : '<div class="reihe"><button data-tun="loeschen">Einsatz löschen</button></div>'}`;
     }, async (x, dlg, malen) => {
       if (x.melden) { this.melden(x.melden, k); return false; }
       if (x.erinnern) { this.tu("eafuest/erinnern", { einsatz: k, einheit: x.erinnern }, "Tablet wird erneut gerufen"); return false; }
+      if (x.bild) { const e = fest || quelle.d.einsaetze.get(k), b = e && e.bilder.find((y) => y.id === x.bild.split("/")[1]); if (b) EAF.bildGross(this._w, b, e.id, (p, g) => quelle.bildUrl(p, g), (y) => this.tu("eafuest/bild_loeschen", { einsatz: e.id, bild: y.id }, "Bild gelöscht")); return false; }
+      if (x.tun === "bild") {
+        let n = 0; for (const f of (await EAF.waehlen(this._w, false)).slice(0, 20)) try { this.toast("Bild wird übertragen …"); await quelle.bildSenden(k, await EAF.verkleinern(f), { zeit: new Date().toISOString(), kennung: EAF.id() }); n++; } catch (y) { this.toast(y.message, true); }
+        if (n) this.toast(n === 1 ? "Bild gespeichert" : `${n} Bilder gespeichert`); return false;
+      }
       if (x.tun === "zuweisen") { this.zuweisen(k); return false; }
       if (x.tun === "felder") { this.felder(quelle.d.einsaetze.get(k)); return false; }
       if (x.tun === "erledigt" || x.tun === "oeffnen") {
@@ -342,14 +370,14 @@ class Einheiten extends Basis {
     const jetzt = Date.now(), zug = (z) => (!z ? "Kein Zugang per Link" : !z.aktiv ? "Link gesperrt" : z.bis && Date.parse(z.bis) < jetzt ? `Link abgelaufen seit ${wann(z.bis)}` : `Link aktiv${z.bis ? ` bis ${wann(z.bis)}` : ""}${z.zuletzt ? ` · letzte Anmeldung ${wann(z.zuletzt)}` : " · noch nicht benutzt"}`);
     const ruf = (e) => (e.meldet_an ? `Meldungen an ${esc(e.meldet_an)}` : e.art === "fahrzeug" ? "Kein Tablet für Meldungen" : "");
     const gilt = (z) => z && z.aktiv && !(z.bis && Date.parse(z.bis) < jetzt);
-    const h = `<header class="kz"><h2>Einheiten und Zugänge</h2><button class="blau" data-a="neu">Einheit anlegen</button></header><p class="leise">Mit Link und Passwort sieht eine Einheit nur ihre eigenen Einsätze und kann Status und Rückmeldungen senden. Ein HA-Konto braucht sie nicht.</p>
+    const h = `<header class="kz"><h2>Einheiten und Zugänge</h2><button data-a="hilfe">Anleitung</button><button class="blau" data-a="neu">Einheit anlegen</button></header><p class="leise">Mit Link und Passwort sieht eine Einheit nur ihre eigenen Einsätze und kann Status und Rückmeldungen senden. Ein HA-Konto braucht sie nicht.</p>
       ${Object.entries(ARTEN).map(([a, t]) => { const l = d.einheiten.filter((e) => e.art === a); return `<header class="kz"><h2>${t}</h2></header>${l.map((e) => `<div class="ez" data-e="${esc(e.id)}"><span class="n"><strong>${esc(e.name)}</strong><small class="${gilt(e.zugang) ? "an" : ""}">${zug(e.zugang)}</small>${ruf(e) ? `<small>${ruf(e)}</small>` : ""}</span><span class="kn">${gilt(e.zugang) ? '<button class="blau" data-a="teilen">Teilen</button><button data-a="zugang">Erneuern</button><button data-a="sperren">Sperren</button>' : `<button data-a="zugang">${e.zugang ? "Link freigeben" : "Link erstellen"}</button>`}<button data-a="aendern">Bearbeiten</button></span></div>`).join("") || '<p class="leise">Noch keine.</p>'}`; }).join("")}
       <header class="kz"><h2>Vordefinierte Rückmeldungen</h2><button data-a="rueck">Bearbeiten</button></header><p>${d.rueckmeldungen.map(esc).join(" · ")}</p>`;
     if (this._h !== h) { this._h = h; this._w.firstElementChild.innerHTML = h; }
   }
   async klick(ev) {
     const b = ev.target.closest("button"); if (!b || !quelle.d) return; const a = b.dataset.a, k = b.closest("[data-e]")?.dataset.e, e = quelle.d.einheiten.find((x) => x.id === k);
-    if (a === "neu") this.bearbeiten(null); else if (a === "aendern") this.bearbeiten(e); else if (a === "rueck") this.rueck(); else if (a === "teilen") this.teilen(e); else if (a === "zugang") this.zugang(e);
+    if (a === "hilfe") this.anleitung("einheiten"); else if (a === "neu") this.bearbeiten(null); else if (a === "aendern") this.bearbeiten(e); else if (a === "rueck") this.rueck(); else if (a === "teilen") this.teilen(e); else if (a === "zugang") this.zugang(e);
     else if (a === "sperren" && await frage(this._w, `<h2>Link für ${esc(e.name)} sperren?</h2><p>Wer angemeldet ist, verliert den Zugriff sofort.</p><div class="reihe"><button data-w="">Abbrechen</button><button class="rot" data-w="1">Sperren</button></div>`)) this.tu("eafuest/zugang", { einheit: k, aktion: "sperren" }, "Link gesperrt");
   }
   form(html, tun) {
@@ -385,7 +413,7 @@ class Einheiten extends Basis {
   zeigen(e, r, pw) {
     const lokal = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|\.local$/.test(location.hostname), link = r.link || (lokal ? null : location.origin + r.pfad);
     if (!link) { this.form(`<h2>Öffentliche Adresse fehlt</h2><p>Der Zugang ist angelegt. Damit daraus ein Link wird, bitte unter Einstellungen › Geräte & Dienste › EAFüSt › Konfigurieren die Adresse des Tailscale Funnel eintragen.</p><div class="reihe"><button data-zu>Schließen</button></div>`, async () => false); return; }
-    const text = `EAFüSt Naila, Einsätze für ${e.name}:\n${link}\nDas Passwort kommt getrennt.`;
+    const text = `EAFüSt Naila, Einsätze für ${e.name}:\n${link}\nDas Passwort kommt getrennt. Seite im Browser öffnen und offen lassen, eine Anleitung steht darauf.`;
     this.form(`<h2>Zugang für ${esc(e.name)}</h2><img class="qr" alt="QR-Code mit dem Link" src="${esc(r.qr || "")}"${r.qr ? "" : " hidden"}><div class="link">${esc(link)}</div>${pw ? `<h3>Passwort, wird nur jetzt angezeigt</h3><div class="link">${esc(pw)}</div>` : '<p class="leise">Passwort vergessen? Über „Erneuern“ ein neues setzen.</p>'}
       <div class="reihe"><button class="blau" data-t="link">${navigator.share ? "Link teilen" : "Link kopieren"}</button>${pw ? '<button data-t="pw">Passwort kopieren</button>' : ""}<button data-zu>Schließen</button></div><p class="leise">Link und Passwort am besten auf zwei Wegen weitergeben, das Passwort zum Beispiel am Telefon.</p>`, async (x) => {
       if (x.t === "link" && navigator.share) { try { await navigator.share({ title: "EAFüSt Naila", text }); return false; } catch (f) { if (f.name === "AbortError") return false; } }
@@ -429,7 +457,11 @@ class Einsaetze extends Basis {
     wer.hidden = !!fest; if (!u) { this.leer("Noch keine Einheit angelegt."); return; }
     if (this._u !== u.id) {
       this._u = u.id; if (this._l) this._l.ende(); const alt = this._w.querySelector(".l"), w = document.createElement("div"); w.className = "l"; alt.replaceWith(w); const k = u.id;
-      this._l = new EAF.Liste({ wurzel: w, schluessel: "eaf-" + k, senden: async (x) => {
+      this._l = new EAF.Liste({ wurzel: w, schluessel: "eaf-" + k, einheit: k, hilfe: HILFE.fahrzeug,
+        bildUrl: (p, g) => quelle.bildUrl(p, g), bildVon: (b) => (b.lokal ? u.name : b.e ? einheit(quelle.d, b).name : "EAFüSt"),
+        bildSenden: (x) => quelle.bildSenden(x.einsatz, x.blob, { einheit: k, zeit: x.zeit, kennung: x.kennung }),
+        bildWeg: (e, b) => quelle.ruf("eafuest/bild_loeschen", { einsatz: e, bild: b, einheit: k }),
+        senden: async (x) => {
         try { await quelle.ruf("eafuest/melden", { ...x, einheit: k }); } catch (e) { if (e && (e.code === "fehler" || e.code === "invalid_format")) e.endgueltig = true; throw e instanceof Error ? e : Object.assign(new Error(e.message || "Fehler"), e); }
       } });
     }
@@ -438,7 +470,7 @@ class Einsaetze extends Basis {
       einheit: { name: u.name, status: u.status, status_zeit: u.status_zeit, sprechwunsch: u.sprechwunsch }, rueckmeldungen: d.rueckmeldungen,
       einsaetze: [...d.einsaetze.values()].map((e) => ({ e, z: e.zuweisungen.find((z) => z.e === u.id) })).filter((x) => x.z && !(x.z.status === FERTIG && Date.now() - Date.parse(x.z.ende) > 43200000))
         .sort((a, b) => (a.z.status === FERTIG) - (b.z.status === FERTIG) || nein(a.z) - nein(b.z) || a.z.seit.localeCompare(b.z.seit) || a.e.zeit.localeCompare(b.e.zeit))
-        .map(({ e, z }) => ({ id: e.id, nummer: e.nummer, stichwort: e.stichwort, beschreibung: e.beschreibung, adresse: e.adresse, objekt: e.objekt, zeit: e.zeit, status: z.status, antwort: z.antwort === null ? null : (z.antwort || { art: "ja" }).art, weitere: namen(e),
+        .map(({ e, z }) => ({ id: e.id, nummer: e.nummer, stichwort: e.stichwort, beschreibung: e.beschreibung, adresse: e.adresse, objekt: e.objekt, zeit: e.zeit, status: z.status, bilder: e.bilder || [], antwort: z.antwort === null ? null : (z.antwort || { art: "ja" }).art, weitere: namen(e),
           text: [e.alarmtext, e.zusatz, e.lagemeldungen].filter((t) => t && t !== e.stichwort).join("\n"),
           verlauf: e.verlauf.filter((v) => v.art === "hinweis" || ["rueckmeldung", "status", "antwort"].includes(v.art) && v.e === u.id || v.art === "rueckmeldung").map((v) => (v.e && v.e !== u.id ? { ...v, text: `${einheit(d, v).name}: ${v.text}` } : v)) })),
     });

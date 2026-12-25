@@ -1,9 +1,9 @@
 // EAFüSt-Karten für Home Assistant (FF Naila) – erstellt von Claude
 // Karten: eafuest-dispo-card (Einsätze verteilen), eafuest-einheiten-card (Einheiten, Links, Passwörter) in
-// eafuest-leitstelle.js; eafuest-einsaetze-card (Fahrzeug-Tablet) in eafuest-tablet.js. Daten kommen aus der Integration „EAFüSt“ (GitHub Butji/eafuest).
+// eafuest-leitstelle.js; eafuest-einsaetze-card (Fahrzeug-Tablet) in eafuest-tablet.js. Anleitungen der EAFüSt in eafuest-anleitung.js. Daten kommen aus der Integration „EAFüSt“ (GitHub Butji/eafuest).
 // Quelle: Ordner „quelle“ im Repository, zusammengesetzt mit bauen.py.
 (() => {
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 // Gemeinsamer Teil: Einsatzliste einer Einheit mit Status und Rückmeldungen.
 // Wird von bauen.py in die externe Seite und in die Karten für Home Assistant eingesetzt.
 const EAF = (() => {
@@ -21,7 +21,71 @@ const navi = (adresse) => "https://www.google.com/maps/dir/?api=1&destination=" 
 const lesen = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } };
 const merken = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ohne Speicher weiter */ } };
 const marke = (s, klein) => `<b class="marke s${s === FERTIG ? "f" : s ?? "n"}${klein ? " klein" : ""}">${s === FERTIG ? "✓" : s ?? "–"}</b>`;
+// --- Bilder: Kamera des Geräts öffnen, verkleinern, anzeigen ---
+function waehlen(wo, kamera) {
+return new Promise((fertig) => {
+const i = document.createElement("input"); i.type = "file"; i.accept = "image/*"; i.hidden = true;
+if (kamera) i.setAttribute("capture", "environment"); else i.multiple = true;
+i.addEventListener("change", () => { fertig([...i.files]); i.remove(); }); i.addEventListener("cancel", () => { fertig([]); i.remove(); });
+wo.append(i); i.click();
+});
+}
+// Neu gezeichnet als JPEG: kleiner für schlechtes Netz und ohne Standort in den Bilddaten.
+async function verkleinern(datei) {
+const u = URL.createObjectURL(datei);
+try {
+const b = new Image(); b.src = u; await b.decode();
+const f = Math.min(1, 1920 / Math.max(b.naturalWidth, b.naturalHeight)), c = document.createElement("canvas");
+c.width = Math.max(1, Math.round(b.naturalWidth * f)); c.height = Math.max(1, Math.round(b.naturalHeight * f)); c.getContext("2d").drawImage(b, 0, 0, c.width, c.height);
+const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.82)); if (!blob) throw new Error(); return blob;
+} catch (e) { throw new Error(`„${datei.name || "Bild"}“ ließ sich nicht lesen`); } finally { URL.revokeObjectURL(u); }
+}
+const bildListe = (l, einsatz, wer) => (l.length ? `<div class="bilder">${l.map((b) => `<button class="bild" data-bild="${esc(einsatz)}/${esc(b.id)}" aria-label="Bild von ${wann(b.t)} groß anzeigen"><img alt="" ${b.lokal ? `src="${esc(b.lokal)}"` : ""}><span>${wann(b.t)}${wer ? ` · ${esc(wer(b))}` : ""}${b.lokal ? "<em>wird übertragen</em>" : ""}</span></button>`).join("")}</div>` : "");
+// Vorschaubilder nachladen; url(pfad, groesse) liefert die Adresse.
+function bilderFuellen(wo, url) {
+wo.querySelectorAll("[data-bild] img:not([src])").forEach((i) => { i.src = "data:,"; url(i.closest("[data-bild]").dataset.bild, "klein").then((u) => { i.src = u; }, () => { i.alt = "nicht geladen"; }); });
+}
+async function bildGross(wo, b, einsatz, url, loeschen) {
+const pfad = `${einsatz}/${b.id}`; let u = b.lokal;
+const p = u ? null : url(pfad, "gross").then((x) => { u = x; const i = wo.querySelector("dialog.gucken img"); if (i) i.src = x; }, () => {});
+const w = await frage(wo, `<img alt="Bild vom ${wann(b.t)}" ${u ? `src="${esc(u)}"` : ""}><div class="reihe">${loeschen ? '<button data-w="weg">Löschen</button>' : ""}${b.lokal ? "" : '<button data-w="laden">Herunterladen</button>'}<button class="blau" data-w="">Schließen</button></div>`, "gross gucken");
+if (w === "laden") {
+await p; if (!u) return; const a = document.createElement("a"), t = new Date(b.t);
+a.href = u; a.download = `Einsatz_${t.getFullYear()}${zwei(t.getMonth() + 1)}${zwei(t.getDate())}_${zwei(t.getHours())}${zwei(t.getMinutes())}${zwei(t.getSeconds())}.jpg`; wo.append(a); a.click(); a.remove();
+}
+if (w === "weg" && await frage(wo, '<h2>Bild löschen?</h2><p>Es wird endgültig entfernt.</p><div class="reihe"><button data-w="">Abbrechen</button><button class="rot" data-w="1">Endgültig löschen</button></div>')) loeschen(b);
+}
 /*LISTE>*/
+// Bilder warten in der Datenbank des Browsers, bis sie übertragen sind.
+class BildAusgang {
+constructor(schluessel, senden, neu) {
+this.k = schluessel; this.senden = senden; this.neu = neu; this.liste = [];
+this.db = new Promise((ok) => { try { const r = indexedDB.open("eafuest", 1); r.onupgradeneeded = () => r.result.createObjectStore("bilder", { keyPath: "kennung" }); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); } catch (e) { ok(null); } });
+this.tun("readonly", (s) => s.getAll()).then((l) => { const alt = (l || []).filter((x) => x.k === this.k && Date.now() - Date.parse(x.zeit) < 86400000); if (alt.length) { this.liste = [...alt.map((x) => this.mit(x)), ...this.liste]; this.neu(); this.los(); } });
+this.takt = setInterval(() => this.los(), 9000);
+}
+ende() { clearInterval(this.takt); }
+mit(x) { return { ...x, lokal: URL.createObjectURL(x.blob) }; }
+async tun(art, f) { const db = await this.db; if (!db) return null; return new Promise((ok) => { try { const r = f(db.transaction("bilder", art).objectStore("bilder")); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); } catch (e) { ok(null); } }); }
+async dazu(einsatz, blob) {
+const x = { kennung: id(), k: this.k, einsatz, zeit: new Date().toISOString(), blob };
+this.liste.push(this.mit(x)); this.neu(); await this.tun("readwrite", (s) => s.put(x)); this.los();
+}
+weg(x) { this.liste = this.liste.filter((y) => y !== x); URL.revokeObjectURL(x.lokal); this.tun("readwrite", (s) => s.delete(x.kennung)); }
+async los() {
+if (this.laeuft || !this.liste.length) return;
+this.laeuft = true; let fehler = null;
+try {
+while (this.liste.length) {
+const x = this.liste[0];
+try { await this.senden(x); } catch (e) { if (!e.endgueltig) break; fehler = e.message; }
+this.weg(x); this.neu();
+}
+} finally { this.laeuft = false; }
+if (fehler) this.neu(fehler);
+}
+zu(einsatz) { return this.liste.filter((x) => x.einsatz === einsatz).map((x) => ({ id: x.kennung, t: x.zeit, lokal: x.lokal })); }
+}
 // Meldungen gehen erst in den Ausgang und werden bei Funkloch später nachgesendet.
 class Ausgang {
 constructor(schluessel, senden, neu) {
@@ -91,7 +155,7 @@ d.showModal();
 }
 /*LISTE>*/
 const zeile = (v) => {
-const text = v.art === "antwort" ? (v.antwort === "nein" ? `Nicht möglich${v.text ? `: ${v.text}` : ""}` : "Verstanden") : v.art === "status" ? `Status ${v.status} · ${STATUS[v.status]}${v.fertig ? " · Einsatz beendet" : ""}` : v.text;
+const text = v.art === "bild" ? "Bild aufgenommen" : v.art === "bild_weg" ? "Bild gelöscht" : v.art === "antwort" ? (v.antwort === "nein" ? `Nicht möglich${v.text ? `: ${v.text}` : ""}` : "Verstanden") : v.art === "status" ? `Status ${v.status} · ${STATUS[v.status]}${v.fertig ? " · Einsatz beendet" : ""}` : v.text;
 return `<li class="${v.art === "hinweis" ? "hinweis" : ""}"><b>${wann(v.t)}</b><span>${v.art === "hinweis" ? "<i>EAFüSt:</i> " : ""}${esc(text)}${v.offen ? ' <em>wird übertragen</em>' : ""}</span></li>`;
 };
 class Liste {
@@ -101,8 +165,9 @@ constructor(o) {
 if (o.erinnern) this.ruf = setInterval(() => { if (this.d && this.ausgang.auf(this.d).einsaetze.some((e) => this.wartet(e))) signal(2); }, 30000);
 this.o = o; this.w = o.wurzel; this.entwurf = {}; this.auf = new Set(); this.gesehen = new Set(lesen(o.schluessel + "-gesehen", []));
 this.ausgang = new Ausgang(o.schluessel + "-ausgang", o.senden, (f) => { if (f) this.hinweis(f, true); this.zeichnen(); });
+if (o.bildSenden) this.bilder = new BildAusgang(o.schluessel, o.bildSenden, (f) => { if (f) this.hinweis(f, true); this.zeichnen(); });
 this.w.classList.add("eaf");
-this.w.innerHTML = `<div class="oben"></div><div class="liste"></div><div class="eaf-toast" role="status" hidden></div>`;
+this.w.innerHTML = `<div class="oben"></div>${o.hilfe || ""}<div class="liste"></div><div class="eaf-toast" role="status" hidden></div>`;
 this.w.addEventListener("click", (ev) => this.klick(ev));
 this.w.addEventListener("input", (ev) => { const f = ev.target.closest("[data-frei]"); if (f) this.entwurf[f.dataset.frei] = f.value; });
 this.w.addEventListener("submit", (ev) => {
@@ -112,7 +177,12 @@ const e = f.dataset.frei, t = f.value.trim(); f.value = ""; delete this.entwurf[
 this.ausgang.dazu({ einsatz: e, text: t }); this.hinweis("Rückmeldung: " + t);
 });
 }
-ende() { this.ausgang.ende(); clearInterval(this.ruf); }
+ende() { this.ausgang.ende(); if (this.bilder) this.bilder.ende(); clearInterval(this.ruf); }
+async foto(e, kamera) {
+const l = await waehlen(this.w, kamera); let n = 0;
+for (const d of l.slice(0, 10)) try { await this.bilder.dazu(e.id, await verkleinern(d)); n++; } catch (f) { this.hinweis(f.message, true); }
+if (n) this.hinweis(n === 1 ? "Bild wird übertragen" : `${n} Bilder werden übertragen`);
+}
 wartet(e) { return !e.antwort && e.status == null; }
 async antworten(e, a) {
 const x = { einsatz: e.id, antwort: "ja" };
@@ -160,6 +230,8 @@ this.gesehen.add(e.id); merken(this.o.schluessel + "-gesehen", [...this.gesehen]
 } else if (b.dataset.antwort !== undefined && e) this.antworten(e, b.dataset.antwort);
 else if (b.dataset.s !== undefined) this.status(Number(b.dataset.s), e);
 else if (b.dataset.r !== undefined && e) { const t = this.d.rueckmeldungen[Number(b.dataset.r)]; this.ausgang.dazu({ einsatz: e.id, text: t }); this.hinweis("Rückmeldung: " + t); }
+else if (b.dataset.foto !== undefined && e) this.foto(e, b.dataset.foto === "kamera");
+else if (b.dataset.bild !== undefined && e) { const x = [...(e.bilder || []), ...this.bilder.zu(e.id)].find((y) => y.id === b.dataset.bild.split("/")[1]); if (x) bildGross(this.w, x, e.id, this.o.bildUrl, x.lokal || (x.e !== undefined && x.e !== this.o.einheit) ? null : (y) => this.o.bildWeg(e.id, y.id).then(() => this.hinweis("Bild gelöscht"), (f) => this.hinweis(f.message, true))); }
 else if (b.dataset.einheitstatus !== undefined) this.einheitStatus();
 }
 async einheitStatus() {
@@ -171,7 +243,7 @@ return `<div class="tasten">${welche.map((s) => `<button class="taste s${s}${an 
 }
 einsatz(e, rueck) {
 const auf = this.auf.has(e.id), f = e.status === FERTIG, wartet = this.wartet(e), nein = e.antwort === "nein" && !f, neu = wartet || (!nein && !this.gesehen.has(e.id) && e.status == null);
-const letzte = [...e.verlauf].reverse().find((v) => v.art !== "status");
+const letzte = [...e.verlauf].reverse().find((v) => v.art === "hinweis" || v.art === "rueckmeldung");
 const antwort = wartet ? `<div class="antwort"><b>Bitte antworten</b><div class="reihe"><button class="gruen" data-antwort="ja">Verstanden</button><button class="s3" data-antwort="drei">Verstanden, Status 3</button><button class="rot" data-antwort="nein">Nicht möglich</button></div></div>` : nein ? `<div class="antwort leise">Als nicht möglich gemeldet. <button data-antwort="ja">Doch übernehmen</button></div>` : "";
 return `<button class="kopf" data-auf aria-expanded="${auf}">${nein ? '<b class="marke s6">✗</b>' : marke(e.status)}<span class="was"><strong>${neu ? '<i class="neumarke">NEU</i> ' : ""}${esc(e.stichwort)}</strong><span>${esc(e.adresse || "Keine Adresse")}</span>${!auf && letzte ? `<small>${letzte.art === "hinweis" ? "EAFüSt: " : ""}${esc(letzte.text)}</small>` : ""}</span><span class="zeit">${wann(e.zeit)}</span></button>${antwort}`
 + (!auf ? "" : `<div class="rumpf">
@@ -181,6 +253,7 @@ ${e.adresse ? `<a class="navi" href="${esc(navi(e.adresse))}" target="_blank" re
 ${f ? '<p class="leise">Dieser Einsatz ist beendet.</p>' : wartet || nein ? "" : `<h3>Status</h3>${this.tasten([3, 4, 1, 2, 5, 6, 0], e.status)}
 <h3>Rückmeldung</h3><form class="frei"><input data-frei="${esc(e.id)}" maxlength="1000" placeholder="Eigene Rückmeldung" aria-label="Eigene Rückmeldung" autocomplete="off"><button class="blau">Senden</button></form>
 <div class="rueck">${rueck.map((r, i) => `<button data-r="${i}">${esc(r)}</button>`).join("")}</div>`}
+${this.bilder && (!nein || (e.bilder || []).length) ? `<h3>Bilder</h3>${f || nein ? "" : '<div class="fotos"><button class="blau" data-foto="kamera">Foto aufnehmen</button><button data-foto="galerie">Aus Galerie</button></div>'}${bildListe([...(e.bilder || []), ...this.bilder.zu(e.id)], e.id, this.o.bildVon)}` : ""}
 ${e.verlauf.length ? `<h3>Verlauf</h3><ul class="verlauf">${[...e.verlauf].sort((a, b) => Date.parse(b.t) - Date.parse(a.t)).map(zeile).join("")}</ul>` : ""}
 </div>`);
 }
@@ -209,6 +282,7 @@ if (neu) { neu.value = this.entwurf[e.id] || ""; if (aktiv) { neu.focus(); neu.s
 }
 if (l.children[i] !== x) l.insertBefore(x, l.children[i] || null);
 });
+if (this.bilder) bilderFuellen(l, this.o.bildUrl);
 }
 }
 /*<LISTE*/
@@ -225,8 +299,34 @@ o.connect(g).connect(ton.destination); o.start(t); o.stop(t + 0.3);
 }
 } catch (e) { /* ohne Ton weiter */ }
 }
-return { STATUS, KURZ, FERTIG, esc, uhr, wann, id, navi, lesen, merken, marke, frage, daneben, signal, /*LISTE>*/ Liste, /*<LISTE*/ };
+return { STATUS, KURZ, FERTIG, esc, uhr, wann, id, navi, lesen, merken, marke, frage, daneben, signal, waehlen, verkleinern, bildListe, bilderFuellen, bildGross, /*LISTE>*/ Liste, /*<LISTE*/ };
 })();
+/*TABLET>*/
+// Anleitungen, eine je Ansicht. bauen.py setzt in jede Datei nur die passende ein.
+const HILFE = (() => {
+const S = (t, h) => `<div class="hs"><b>${t}</b>${h}</div>`, G = (...x) => `<div class="hg">${x.join("")}</div>`, W = (h) => `<p class="hw">${h}</p>`;
+const T = (t, h, auf) => `<details class="hilfe"${auf ? " open" : ""}><summary>${t}</summary><div class="hi">${h}</div></details>`;
+/*EINHEIT>*/
+const ABLAUF = [
+S("Antworten", "<p><b>Verstanden</b>: Einsatz angekommen, ihr fahrt später.<br><b>Verstanden, Status 3</b>: ihr fahrt sofort los.<br><b>Nicht möglich</b>: Grund antippen, die EAFüSt verteilt neu.</p>"),
+S("Hinfahren", "<p>Einsatz antippen, dann <b>Navigation starten</b>.</p>"),
+S("Status melden", "<p><b>3</b> beim Losfahren, <b>4</b> bei Ankunft. Die Tasten stehen beim Einsatz.</p>"),
+S("Rückmeldung geben", "<p>Passenden Text antippen, er geht sofort raus. Eigenen Text oben eintippen und <b>Senden</b>.</p>"),
+S("Fotos machen", "<p>Beim Einsatz auf <b>Foto aufnehmen</b> tippen. Das Bild wird automatisch hochgeladen. Bitte keine Personen und Kennzeichen fotografieren, wenn es nicht nötig ist.</p>"),
+S("Einsatz beenden", "<p><b>1</b> (frei über Funk) oder <b>2</b> (frei auf Wache) drücken, dann <b>Ja, Einsatz beendet</b>.</p>"),
+];
+const nummern = (l, ab = 1) => l.map((x, i) => x.replace("<b>", `<b>${i + ab}. `));
+const NOTFALL = W("<b>Alles hier geht nur an die EAFüSt, nicht an die Leitstelle.</b> Das gilt auch für 5 und 0. In einer Notlage Funk oder 112 benutzen.");
+const FUNKLOCH = "<li><b>Kein Netz?</b> Einfach weiterarbeiten. Status, Texte und Fotos werden gespeichert und später mit der richtigen Uhrzeit gesendet. Bis dahin steht „wird übertragen“ dabei.</li>";
+/*<EINHEIT*/
+/*FAHRZEUG>*/
+const fahrzeug = T("Anleitung: So arbeitet ihr einen Einsatz ab", G(
+S("1. Tablet meldet sich", "<p>Alarmton und Ansage „Nicht zeitkritischer Einsatz“. Die Meldung wiederholt sich jede Minute, höchstens zehnmal, bis jemand antwortet. Antworten geht direkt in der Meldung oder hier.</p>"),
+...nummern(ABLAUF, 2)) + NOTFALL + `<ul>${FUNKLOCH}<li><b>Mehrere Einsätze?</b> Sie stehen untereinander. Status und Fotos gehören immer zu dem Einsatz, bei dem ihr sie antippt.</li><li><b>Falsch abgelehnt?</b> Beim Einsatz auf <b>Doch übernehmen</b> tippen.</li><li><b>Blauer Text „EAFüSt:“</b> im Verlauf ist ein Hinweis an euch.</li></ul>`);
+/*<FAHRZEUG*/
+return { /*FAHRZEUG>*/ fahrzeug, /*<FAHRZEUG*/   };
+})();
+/*<TABLET*/
 const CSS = `.eaf { --rot: #c62828; --gruen: #2e7d32; --blau: #1565c0; --gelb: #b26a00; --grau: #5f6368; --lila: #ad1457; color: var(--eaf-text); font-size: 16px; line-height: 1.4; position: relative; }
 .eaf *, .eaf-fenster * { box-sizing: border-box; }
 .eaf button, .eaf input, .eaf textarea, .eaf select { font: inherit; color: inherit; border: 0; }
@@ -268,6 +368,12 @@ const CSS = `.eaf { --rot: #c62828; --gruen: #2e7d32; --blau: #1565c0; --gelb: #
 .eaf [hidden] { display: none !important; }
 .eaf .einsatz.wartet { box-shadow: inset 0 0 0 3px var(--gelb); } .eaf .antwort { padding: 0 16px 16px; } .eaf .antwort .reihe { margin-top: 8px; } .eaf .antwort .reihe > button { flex: 1 1 100px; min-height: 60px; font-weight: 600; } .eaf .antwort > button { margin-left: 8px; }
 .eaf .sw { background: var(--gelb); color: #fff; }
+.eaf .fotos { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; } .eaf .fotos button { flex: 1 1 140px; min-height: 56px; font-weight: 600; }
+.eaf .bilder { display: grid; align-items: start; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; } .eaf .bild { padding: 0; overflow: hidden; text-align: left; font-size: 13px; } .eaf .bild img { display: block; width: 100%; aspect-ratio: 4/3; object-fit: cover; background: #000; } .eaf .bild span { display: block; padding: 6px 10px; overflow-wrap: anywhere; } .eaf .bild em { display: block; color: var(--eaf-leise); }
+.eaf dialog.gucken { width: min(1100px, calc(100vw - 16px)); padding: 12px; } .eaf dialog.gucken img { display: block; width: 100%; max-height: calc(100vh - 150px); min-height: 200px; object-fit: contain; background: #000; border-radius: 12px; }
+.eaf .hilfe { background: var(--eaf-karte); border-radius: 20px; margin-bottom: 12px; line-height: 1.45; } .eaf .hilfe summary { cursor: pointer; padding: 13px 16px; font-weight: 600; list-style: none; border-radius: 20px; display: flex; gap: 10px; } .eaf .hilfe summary::-webkit-details-marker { display: none; } .eaf .hilfe summary::before { content: "?"; flex: none; width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: 12px; background: var(--blau); color: #fff; font-size: 15px; } .eaf .hilfe summary::after { content: "▾"; margin-left: auto; } .eaf .hilfe[open] summary::after { transform: rotate(180deg); }
+.eaf .hi { padding: 2px 16px 14px; } .eaf .hg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px 18px; } .eaf .hi p { margin: 2px 0 0; } .eaf .hi ul { margin: 12px 0 0; padding-left: 20px; } .eaf .hi li { margin-bottom: 6px; } .eaf .hi .hw { margin: 12px 0; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--gelb) 22%, transparent); border-left: 5px solid var(--gelb); }
+.eaf dialog .hilfe { background: var(--eaf-feld); }
 `;
 const { STATUS, FERTIG, esc, uhr, wann, marke, frage, daneben, lesen, merken, signal } = EAF;
 const nein = (z) => !!z.antwort && z.antwort.art === "nein", wartet = (z) => z.antwort === null && z.status == null; // ohne Feld: Integration vor 0.2
@@ -313,6 +419,21 @@ if (w) this.hoerer.forEach((k) => k.wunsch && k.wunsch(w));
 this.sagen();
 },
 sagen() { if (this.plan) return; this.plan = requestAnimationFrame(() => { this.plan = null; this.hoerer.forEach((k) => k.neu()); }); },
+// Bilder kommen mit der HA-Anmeldung, deshalb nicht direkt als <img src>.
+bildCache: new Map(),
+bildUrl(pfad, groesse) {
+const k = `${pfad}/${groesse}`; if (this.bildCache.has(k)) return this.bildCache.get(k);
+const p = this.hass.fetchWithAuth(`/api/eafuest_bild/${k}`).then(async (r) => { if (!r.ok) throw new Error("Bild nicht geladen"); return URL.createObjectURL(await r.blob()); });
+p.catch(() => this.bildCache.delete(k)); this.bildCache.set(k, p);
+if (this.bildCache.size > 300) { const [a, b] = this.bildCache.entries().next().value; this.bildCache.delete(a); b.then((u) => URL.revokeObjectURL(u), () => {}); }
+return p;
+},
+async bildSenden(einsatz, blob, mehr) {
+if (this.hass.connected === false) throw new Error("Keine Verbindung zu Home Assistant");
+const r = await this.hass.fetchWithAuth(`/api/eafuest_bild/${einsatz}?${new URLSearchParams(mehr)}`, { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: blob, signal: AbortSignal.timeout(90000) });
+if (r.ok) return; let j = {}; try { j = await r.json(); } catch (e) { /* keine Antwort */ }
+throw Object.assign(new Error(j.fehler || j.message || `Fehler ${r.status}`), { endgueltig: [400, 403, 409, 413].includes(r.status) });
+},
 async ruf(befehl, daten = {}) {
 const h = this.hass;
 if (!h || h.connected === false) throw new Error("Keine Verbindung zu Home Assistant");
@@ -386,7 +507,11 @@ if (this._sh !== h) { this._sh = h; s.innerHTML = h; } if (u) s.value = u.id;
 wer.hidden = !!fest; if (!u) { this.leer("Noch keine Einheit angelegt."); return; }
 if (this._u !== u.id) {
 this._u = u.id; if (this._l) this._l.ende(); const alt = this._w.querySelector(".l"), w = document.createElement("div"); w.className = "l"; alt.replaceWith(w); const k = u.id;
-this._l = new EAF.Liste({ wurzel: w, schluessel: "eaf-" + k, senden: async (x) => {
+this._l = new EAF.Liste({ wurzel: w, schluessel: "eaf-" + k, einheit: k, hilfe: HILFE.fahrzeug,
+bildUrl: (p, g) => quelle.bildUrl(p, g), bildVon: (b) => (b.lokal ? u.name : b.e ? einheit(quelle.d, b).name : "EAFüSt"),
+bildSenden: (x) => quelle.bildSenden(x.einsatz, x.blob, { einheit: k, zeit: x.zeit, kennung: x.kennung }),
+bildWeg: (e, b) => quelle.ruf("eafuest/bild_loeschen", { einsatz: e, bild: b, einheit: k }),
+senden: async (x) => {
 try { await quelle.ruf("eafuest/melden", { ...x, einheit: k }); } catch (e) { if (e && (e.code === "fehler" || e.code === "invalid_format")) e.endgueltig = true; throw e instanceof Error ? e : Object.assign(new Error(e.message || "Fehler"), e); }
 } });
 }
@@ -395,7 +520,7 @@ this._l.daten({
 einheit: { name: u.name, status: u.status, status_zeit: u.status_zeit, sprechwunsch: u.sprechwunsch }, rueckmeldungen: d.rueckmeldungen,
 einsaetze: [...d.einsaetze.values()].map((e) => ({ e, z: e.zuweisungen.find((z) => z.e === u.id) })).filter((x) => x.z && !(x.z.status === FERTIG && Date.now() - Date.parse(x.z.ende) > 43200000))
 .sort((a, b) => (a.z.status === FERTIG) - (b.z.status === FERTIG) || nein(a.z) - nein(b.z) || a.z.seit.localeCompare(b.z.seit) || a.e.zeit.localeCompare(b.e.zeit))
-.map(({ e, z }) => ({ id: e.id, nummer: e.nummer, stichwort: e.stichwort, beschreibung: e.beschreibung, adresse: e.adresse, objekt: e.objekt, zeit: e.zeit, status: z.status, antwort: z.antwort === null ? null : (z.antwort || { art: "ja" }).art, weitere: namen(e),
+.map(({ e, z }) => ({ id: e.id, nummer: e.nummer, stichwort: e.stichwort, beschreibung: e.beschreibung, adresse: e.adresse, objekt: e.objekt, zeit: e.zeit, status: z.status, bilder: e.bilder || [], antwort: z.antwort === null ? null : (z.antwort || { art: "ja" }).art, weitere: namen(e),
 text: [e.alarmtext, e.zusatz, e.lagemeldungen].filter((t) => t && t !== e.stichwort).join("\n"),
 verlauf: e.verlauf.filter((v) => v.art === "hinweis" || ["rueckmeldung", "status", "antwort"].includes(v.art) && v.e === u.id || v.art === "rueckmeldung").map((v) => (v.e && v.e !== u.id ? { ...v, text: `${einheit(d, v).name}: ${v.text}` } : v)) })),
 });

@@ -7,7 +7,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.start import async_at_started
 
-from . import extern_seite, ws
+from . import bild_views, extern_seite, ws
 from .const import CONF_SERVER, DOMAIN
 from .postfach import Postfach
 from .zentrale import EafuestEintrag, Zentrale
@@ -20,6 +20,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Befehle und Adressen einmalig anmelden."""
     ws.anmelden(hass)
     await extern_seite.anmelden(hass)
+    bild_views.anmelden(hass)
     return True
 
 

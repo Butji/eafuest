@@ -180,6 +180,25 @@ async def _testmeldung(
     return {"geraet": await z.testmeldung(msg["einheit"])}
 
 
+@_befehl(
+    {
+        vol.Required("type"): "eafuest/bild_loeschen",
+        vol.Required("einsatz"): _ID,
+        vol.Required("bild"): _ID,
+        vol.Optional("einheit"): vol.Any(None, _ID),
+    }
+)
+async def _bild_loeschen(
+    hass: HomeAssistant, z: Zentrale, verbindung: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    dispo = z.ist_dispo(verbindung.user)
+    if not dispo and not msg.get("einheit"):
+        raise HomeAssistantError("Fremde Bilder löscht nur die EAFüSt")
+    await z.bild_loeschen(
+        msg["einsatz"], msg["bild"], _wer(verbindung), einheit=None if dispo else msg["einheit"]
+    )
+
+
 @_befehl({vol.Required("type"): "eafuest/quittieren", vol.Required("einheit"): _ID}, dispo=True)
 async def _quittieren(
     hass: HomeAssistant, z: Zentrale, verbindung: ActiveConnection, msg: dict[str, Any]
@@ -305,7 +324,7 @@ async def _nachlesen(
 def anmelden(hass: HomeAssistant) -> None:
     """Alle Befehle einmalig anmelden."""
     for befehl in (
-        _abonnieren, _melden, _zuweisen, _einsatz, _notiz, _quittieren, _erinnern, _testmeldung, _einheit, _zugang,
+        _abonnieren, _melden, _zuweisen, _einsatz, _notiz, _quittieren, _erinnern, _testmeldung, _bild_loeschen, _einheit, _zugang,
         _rueckmeldungen, _archiv, _pdf, _nachlesen,
     ):  # fmt: skip
         websocket_api.async_register_command(hass, befehl)

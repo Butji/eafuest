@@ -20,12 +20,16 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .bilder import Bilder, BildFehler
 from .const import (
     ARTEN,
+    BILDER_JE_EINSATZ,
+    BILDER_JE_EXTERNER_EINHEIT,
     CONF_DISPONENTEN,
     CONF_ORGANISATION,
     DOMAIN,
     EREIGNIS_ANTWORT,
+    EREIGNIS_BILD,
     EREIGNIS_NEU,
     EREIGNIS_RUECKMELDUNG,
     EREIGNIS_STATUS,
@@ -101,6 +105,7 @@ class Zentrale:
         self.nachlesen: Callable[[int], Awaitable[dict[str, int]]] | None = None
         self.postfach_ende: Callable[[], Awaitable[None]] | None = None
         self.melder = Melder(hass, self)
+        self.bilder = Bilder(hass)
         self._hoerer: dict[Callable[[dict[str, Any]], None], bool] = {}
         self._scrypt = asyncio.Semaphore(2)
 
@@ -118,6 +123,7 @@ class Zentrale:
                 "postfach": {},
             }
         for e in daten["einsaetze"].values():
+            e.setdefault("bilder", [])
             for z in e["zuweisungen"]:
                 # Vor Version 0.2 gab es keine Antwort. Dafür soll jetzt kein Tablet Alarm geben.
                 z.setdefault("antwort", {"art": "ja", "zeit": z["seit"], "von": "vor dem Update"})
@@ -142,6 +148,7 @@ class Zentrale:
     async def entfernen(self) -> None:
         """Alles löschen."""
         await self._speicher.async_remove()
+        await self.bilder.alles_loeschen()
 
     @callback
     def _merken(self) -> None:
@@ -357,6 +364,7 @@ class Zentrale:
             "von_hand": [],
             "zuweisungen": [],
             "verlauf": [],
+            "bilder": [],
             "erledigt": None,
         }
         einsatz["zeit"] = einsatz.get("zeit") or einsatz["eingang"]
@@ -511,6 +519,10 @@ class Zentrale:
             self.daten["geloescht"] = [*self.daten["geloescht"], e["nummer"]][-1000:]
         self._merken()
         self._sende("weg", id=kennung)
+        if e["bilder"]:
+            self.hass.async_create_background_task(
+                self.bilder.einsatz_loeschen(kennung), "eafuest Bilder löschen"
+            )
 
     @callback
     def notiz(self, kennung: str, text: str, an_einheiten: bool, von: str) -> None:
@@ -520,6 +532,81 @@ class Zentrale:
         e = self._einsatz(kennung)
         self._verlauf(e, "hinweis" if an_einheiten else "notiz", von, text=rein)
         self._einsatz_neu(e)
+
+    # --- Bilder -------------------------------------------------------------------
+
+    async def bild_aufnehmen(
+        self,
+        einsatz: str,
+        daten: bytes,
+        von: str,
+        *,
+        einheit: str | None,
+        zeit: str | None = None,
+        kennung: str | None = None,
+        extern: bool = False,
+    ) -> dict[str, Any]:
+        """Bild zu einem Einsatz ablegen."""
+        e = self._einsatz(einsatz)
+        wer = self._einheit(einheit) if einheit else None
+        z = next((z for z in e["zuweisungen"] if z["e"] == einheit), None)
+        if wer and z is None:
+            raise Fehler("Dieser Einsatz ist der Einheit nicht mehr zugewiesen")
+        if kennung and kennung in self.daten["kennungen"]:
+            return {"doppelt": True}
+        eigene = sum(b["e"] == einheit for b in e["bilder"])
+        if len(e["bilder"]) >= BILDER_JE_EINSATZ or (extern and eigene >= BILDER_JE_EXTERNER_EINHEIT):
+            raise Fehler("Zu diesem Einsatz gibt es schon zu viele Bilder")
+        try:
+            bild = await self.bilder.speichern(e["id"], daten)
+        except BildFehler as err:
+            raise Fehler(str(err)) from err
+        except OSError as err:
+            _LOGGER.error("Bild nicht gespeichert: %s", err)
+            raise Fehler("Das Bild ließ sich nicht speichern") from err
+        if self.daten["einsaetze"].get(e["id"]) is not e or self._schon_da(kennung):
+            # Während des Speicherns gelöscht oder doppelt gesendet.
+            await self.bilder.loeschen(e["id"], bild)
+            return {"doppelt": True}
+        wann = self._zeit(zeit)
+        if wer and z and self.wartet(z):
+            self._antwort(wer, e, z, "ja", "", wann, von)
+        e["bilder"].append({"id": bild, "t": wann, "e": einheit, "von": von})
+        e["bilder"].sort(key=lambda b: b["t"])
+        self._verlauf(e, "bild", von, wann, **({"e": einheit} if einheit else {}))
+        e["verlauf"].sort(key=lambda v: v["t"])
+        self._einsatz_neu(e)
+        self.hass.bus.async_fire(
+            EREIGNIS_BILD,
+            {
+                "einheit": wer["name"] if wer else None,
+                "id": e["id"],
+                "bild": bild,
+                "stichwort": e["stichwort"],
+            },
+        )
+        return {"id": bild}
+
+    def eigenes_bild(self, einsatz: str, bild: str, einheit: str) -> bool:
+        """Ob die Einheit dieses Bild aufgenommen hat und der Einsatz ihr noch gehört."""
+        e = self.daten["einsaetze"].get(einsatz)
+        return (
+            e is not None
+            and any(z["e"] == einheit for z in e["zuweisungen"])
+            and any(b["id"] == bild and b["e"] == einheit for b in e["bilder"])
+        )
+
+    async def bild_loeschen(self, einsatz: str, bild: str, von: str, einheit: str | None) -> None:
+        """Bild entfernen; eine Einheit nur ihre eigenen, die EAFüSt (ohne Einheit) alle."""
+        e = self._einsatz(einsatz)
+        if einheit is not None and not self.eigenes_bild(einsatz, bild, einheit):
+            raise Fehler("Dieses Bild gehört nicht zu deiner Einheit")
+        if not any(b["id"] == bild for b in e["bilder"]):
+            raise Fehler("Dieses Bild gibt es nicht mehr")
+        e["bilder"] = [b for b in e["bilder"] if b["id"] != bild]
+        self._verlauf(e, "bild_weg", von, **({"e": einheit} if einheit else {}))
+        self._einsatz_neu(e)
+        await self.bilder.loeschen(e["id"], bild)
 
     # --- Meldungen der Einheiten --------------------------------------------------
 
@@ -937,6 +1024,7 @@ class Zentrale:
                         for x in e["zuweisungen"]
                         if x["e"] != eid and x["status"] != FERTIG and not self.abgelehnt(x)
                     ),
+                    "bilder": [{"id": b["id"], "t": b["t"]} for b in e["bilder"] if b["e"] == eid],
                     "verlauf": [
                         {k: v[k] for k in ("t", "art", "status", "text", "fertig", "antwort") if k in v}
                         for v in e["verlauf"]

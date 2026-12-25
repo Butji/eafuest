@@ -16,7 +16,73 @@ const EAF = (() => {
   const merken = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ohne Speicher weiter */ } };
   const marke = (s, klein) => `<b class="marke s${s === FERTIG ? "f" : s ?? "n"}${klein ? " klein" : ""}">${s === FERTIG ? "✓" : s ?? "–"}</b>`;
 
+  // --- Bilder: Kamera des Geräts öffnen, verkleinern, anzeigen ---
+  function waehlen(wo, kamera) {
+    return new Promise((fertig) => {
+      const i = document.createElement("input"); i.type = "file"; i.accept = "image/*"; i.hidden = true;
+      if (kamera) i.setAttribute("capture", "environment"); else i.multiple = true;
+      i.addEventListener("change", () => { fertig([...i.files]); i.remove(); }); i.addEventListener("cancel", () => { fertig([]); i.remove(); });
+      wo.append(i); i.click();
+    });
+  }
+  // Neu gezeichnet als JPEG: kleiner für schlechtes Netz und ohne Standort in den Bilddaten.
+  async function verkleinern(datei) {
+    const u = URL.createObjectURL(datei);
+    try {
+      const b = new Image(); b.src = u; await b.decode();
+      const f = Math.min(1, 1920 / Math.max(b.naturalWidth, b.naturalHeight)), c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(b.naturalWidth * f)); c.height = Math.max(1, Math.round(b.naturalHeight * f)); c.getContext("2d").drawImage(b, 0, 0, c.width, c.height);
+      const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.82)); if (!blob) throw new Error(); return blob;
+    } catch (e) { throw new Error(`„${datei.name || "Bild"}“ ließ sich nicht lesen`); } finally { URL.revokeObjectURL(u); }
+  }
+  const bildListe = (l, einsatz, wer) => (l.length ? `<div class="bilder">${l.map((b) => `<button class="bild" data-bild="${esc(einsatz)}/${esc(b.id)}" aria-label="Bild von ${wann(b.t)} groß anzeigen"><img alt="" ${b.lokal ? `src="${esc(b.lokal)}"` : ""}><span>${wann(b.t)}${wer ? ` · ${esc(wer(b))}` : ""}${b.lokal ? "<em>wird übertragen</em>" : ""}</span></button>`).join("")}</div>` : "");
+  // Vorschaubilder nachladen; url(pfad, groesse) liefert die Adresse.
+  function bilderFuellen(wo, url) {
+    wo.querySelectorAll("[data-bild] img:not([src])").forEach((i) => { i.src = "data:,"; url(i.closest("[data-bild]").dataset.bild, "klein").then((u) => { i.src = u; }, () => { i.alt = "nicht geladen"; }); });
+  }
+  async function bildGross(wo, b, einsatz, url, loeschen) {
+    const pfad = `${einsatz}/${b.id}`; let u = b.lokal;
+    const p = u ? null : url(pfad, "gross").then((x) => { u = x; const i = wo.querySelector("dialog.gucken img"); if (i) i.src = x; }, () => {});
+    const w = await frage(wo, `<img alt="Bild vom ${wann(b.t)}" ${u ? `src="${esc(u)}"` : ""}><div class="reihe">${loeschen ? '<button data-w="weg">Löschen</button>' : ""}${b.lokal ? "" : '<button data-w="laden">Herunterladen</button>'}<button class="blau" data-w="">Schließen</button></div>`, "gross gucken");
+    if (w === "laden") {
+      await p; if (!u) return; const a = document.createElement("a"), t = new Date(b.t);
+      a.href = u; a.download = `Einsatz_${t.getFullYear()}${zwei(t.getMonth() + 1)}${zwei(t.getDate())}_${zwei(t.getHours())}${zwei(t.getMinutes())}${zwei(t.getSeconds())}.jpg`; wo.append(a); a.click(); a.remove();
+    }
+    if (w === "weg" && await frage(wo, '<h2>Bild löschen?</h2><p>Es wird endgültig entfernt.</p><div class="reihe"><button data-w="">Abbrechen</button><button class="rot" data-w="1">Endgültig löschen</button></div>')) loeschen(b);
+  }
+
   /*LISTE>*/
+  // Bilder warten in der Datenbank des Browsers, bis sie übertragen sind.
+  class BildAusgang {
+    constructor(schluessel, senden, neu) {
+      this.k = schluessel; this.senden = senden; this.neu = neu; this.liste = [];
+      this.db = new Promise((ok) => { try { const r = indexedDB.open("eafuest", 1); r.onupgradeneeded = () => r.result.createObjectStore("bilder", { keyPath: "kennung" }); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); } catch (e) { ok(null); } });
+      this.tun("readonly", (s) => s.getAll()).then((l) => { const alt = (l || []).filter((x) => x.k === this.k && Date.now() - Date.parse(x.zeit) < 86400000); if (alt.length) { this.liste = [...alt.map((x) => this.mit(x)), ...this.liste]; this.neu(); this.los(); } });
+      this.takt = setInterval(() => this.los(), 9000);
+    }
+    ende() { clearInterval(this.takt); }
+    mit(x) { return { ...x, lokal: URL.createObjectURL(x.blob) }; }
+    async tun(art, f) { const db = await this.db; if (!db) return null; return new Promise((ok) => { try { const r = f(db.transaction("bilder", art).objectStore("bilder")); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); } catch (e) { ok(null); } }); }
+    async dazu(einsatz, blob) {
+      const x = { kennung: id(), k: this.k, einsatz, zeit: new Date().toISOString(), blob };
+      this.liste.push(this.mit(x)); this.neu(); await this.tun("readwrite", (s) => s.put(x)); this.los();
+    }
+    weg(x) { this.liste = this.liste.filter((y) => y !== x); URL.revokeObjectURL(x.lokal); this.tun("readwrite", (s) => s.delete(x.kennung)); }
+    async los() {
+      if (this.laeuft || !this.liste.length) return;
+      this.laeuft = true; let fehler = null;
+      try {
+        while (this.liste.length) {
+          const x = this.liste[0];
+          try { await this.senden(x); } catch (e) { if (!e.endgueltig) break; fehler = e.message; }
+          this.weg(x); this.neu();
+        }
+      } finally { this.laeuft = false; }
+      if (fehler) this.neu(fehler);
+    }
+    zu(einsatz) { return this.liste.filter((x) => x.einsatz === einsatz).map((x) => ({ id: x.kennung, t: x.zeit, lokal: x.lokal })); }
+  }
+
   // Meldungen gehen erst in den Ausgang und werden bei Funkloch später nachgesendet.
   class Ausgang {
     constructor(schluessel, senden, neu) {
@@ -89,7 +155,7 @@ const EAF = (() => {
 
   /*LISTE>*/
   const zeile = (v) => {
-    const text = v.art === "antwort" ? (v.antwort === "nein" ? `Nicht möglich${v.text ? `: ${v.text}` : ""}` : "Verstanden") : v.art === "status" ? `Status ${v.status} · ${STATUS[v.status]}${v.fertig ? " · Einsatz beendet" : ""}` : v.text;
+    const text = v.art === "bild" ? "Bild aufgenommen" : v.art === "bild_weg" ? "Bild gelöscht" : v.art === "antwort" ? (v.antwort === "nein" ? `Nicht möglich${v.text ? `: ${v.text}` : ""}` : "Verstanden") : v.art === "status" ? `Status ${v.status} · ${STATUS[v.status]}${v.fertig ? " · Einsatz beendet" : ""}` : v.text;
     return `<li class="${v.art === "hinweis" ? "hinweis" : ""}"><b>${wann(v.t)}</b><span>${v.art === "hinweis" ? "<i>EAFüSt:</i> " : ""}${esc(text)}${v.offen ? ' <em>wird übertragen</em>' : ""}</span></li>`;
   };
 
@@ -100,8 +166,9 @@ const EAF = (() => {
       if (o.erinnern) this.ruf = setInterval(() => { if (this.d && this.ausgang.auf(this.d).einsaetze.some((e) => this.wartet(e))) signal(2); }, 30000);
       this.o = o; this.w = o.wurzel; this.entwurf = {}; this.auf = new Set(); this.gesehen = new Set(lesen(o.schluessel + "-gesehen", []));
       this.ausgang = new Ausgang(o.schluessel + "-ausgang", o.senden, (f) => { if (f) this.hinweis(f, true); this.zeichnen(); });
+      if (o.bildSenden) this.bilder = new BildAusgang(o.schluessel, o.bildSenden, (f) => { if (f) this.hinweis(f, true); this.zeichnen(); });
       this.w.classList.add("eaf");
-      this.w.innerHTML = `<div class="oben"></div><div class="liste"></div><div class="eaf-toast" role="status" hidden></div>`;
+      this.w.innerHTML = `<div class="oben"></div>${o.hilfe || ""}<div class="liste"></div><div class="eaf-toast" role="status" hidden></div>`;
       this.w.addEventListener("click", (ev) => this.klick(ev));
       this.w.addEventListener("input", (ev) => { const f = ev.target.closest("[data-frei]"); if (f) this.entwurf[f.dataset.frei] = f.value; });
       this.w.addEventListener("submit", (ev) => {
@@ -111,7 +178,12 @@ const EAF = (() => {
         this.ausgang.dazu({ einsatz: e, text: t }); this.hinweis("Rückmeldung: " + t);
       });
     }
-    ende() { this.ausgang.ende(); clearInterval(this.ruf); }
+    ende() { this.ausgang.ende(); if (this.bilder) this.bilder.ende(); clearInterval(this.ruf); }
+    async foto(e, kamera) {
+      const l = await waehlen(this.w, kamera); let n = 0;
+      for (const d of l.slice(0, 10)) try { await this.bilder.dazu(e.id, await verkleinern(d)); n++; } catch (f) { this.hinweis(f.message, true); }
+      if (n) this.hinweis(n === 1 ? "Bild wird übertragen" : `${n} Bilder werden übertragen`);
+    }
     wartet(e) { return !e.antwort && e.status == null; }
     async antworten(e, a) {
       const x = { einsatz: e.id, antwort: "ja" };
@@ -159,6 +231,8 @@ const EAF = (() => {
       } else if (b.dataset.antwort !== undefined && e) this.antworten(e, b.dataset.antwort);
       else if (b.dataset.s !== undefined) this.status(Number(b.dataset.s), e);
       else if (b.dataset.r !== undefined && e) { const t = this.d.rueckmeldungen[Number(b.dataset.r)]; this.ausgang.dazu({ einsatz: e.id, text: t }); this.hinweis("Rückmeldung: " + t); }
+      else if (b.dataset.foto !== undefined && e) this.foto(e, b.dataset.foto === "kamera");
+      else if (b.dataset.bild !== undefined && e) { const x = [...(e.bilder || []), ...this.bilder.zu(e.id)].find((y) => y.id === b.dataset.bild.split("/")[1]); if (x) bildGross(this.w, x, e.id, this.o.bildUrl, x.lokal || (x.e !== undefined && x.e !== this.o.einheit) ? null : (y) => this.o.bildWeg(e.id, y.id).then(() => this.hinweis("Bild gelöscht"), (f) => this.hinweis(f.message, true))); }
       else if (b.dataset.einheitstatus !== undefined) this.einheitStatus();
     }
     async einheitStatus() {
@@ -170,7 +244,7 @@ const EAF = (() => {
     }
     einsatz(e, rueck) {
       const auf = this.auf.has(e.id), f = e.status === FERTIG, wartet = this.wartet(e), nein = e.antwort === "nein" && !f, neu = wartet || (!nein && !this.gesehen.has(e.id) && e.status == null);
-      const letzte = [...e.verlauf].reverse().find((v) => v.art !== "status");
+      const letzte = [...e.verlauf].reverse().find((v) => v.art === "hinweis" || v.art === "rueckmeldung");
       const antwort = wartet ? `<div class="antwort"><b>Bitte antworten</b><div class="reihe"><button class="gruen" data-antwort="ja">Verstanden</button><button class="s3" data-antwort="drei">Verstanden, Status 3</button><button class="rot" data-antwort="nein">Nicht möglich</button></div></div>` : nein ? `<div class="antwort leise">Als nicht möglich gemeldet. <button data-antwort="ja">Doch übernehmen</button></div>` : "";
       return `<button class="kopf" data-auf aria-expanded="${auf}">${nein ? '<b class="marke s6">✗</b>' : marke(e.status)}<span class="was"><strong>${neu ? '<i class="neumarke">NEU</i> ' : ""}${esc(e.stichwort)}</strong><span>${esc(e.adresse || "Keine Adresse")}</span>${!auf && letzte ? `<small>${letzte.art === "hinweis" ? "EAFüSt: " : ""}${esc(letzte.text)}</small>` : ""}</span><span class="zeit">${wann(e.zeit)}</span></button>${antwort}`
         + (!auf ? "" : `<div class="rumpf">
@@ -180,6 +254,7 @@ const EAF = (() => {
           ${f ? '<p class="leise">Dieser Einsatz ist beendet.</p>' : wartet || nein ? "" : `<h3>Status</h3>${this.tasten([3, 4, 1, 2, 5, 6, 0], e.status)}
           <h3>Rückmeldung</h3><form class="frei"><input data-frei="${esc(e.id)}" maxlength="1000" placeholder="Eigene Rückmeldung" aria-label="Eigene Rückmeldung" autocomplete="off"><button class="blau">Senden</button></form>
           <div class="rueck">${rueck.map((r, i) => `<button data-r="${i}">${esc(r)}</button>`).join("")}</div>`}
+          ${this.bilder && (!nein || (e.bilder || []).length) ? `<h3>Bilder</h3>${f || nein ? "" : '<div class="fotos"><button class="blau" data-foto="kamera">Foto aufnehmen</button><button data-foto="galerie">Aus Galerie</button></div>'}${bildListe([...(e.bilder || []), ...this.bilder.zu(e.id)], e.id, this.o.bildVon)}` : ""}
           ${e.verlauf.length ? `<h3>Verlauf</h3><ul class="verlauf">${[...e.verlauf].sort((a, b) => Date.parse(b.t) - Date.parse(a.t)).map(zeile).join("")}</ul>` : ""}
         </div>`);
     }
@@ -208,6 +283,7 @@ const EAF = (() => {
         }
         if (l.children[i] !== x) l.insertBefore(x, l.children[i] || null);
       });
+      if (this.bilder) bilderFuellen(l, this.o.bildUrl);
     }
   }
 
@@ -225,7 +301,33 @@ const EAF = (() => {
       }
     } catch (e) { /* ohne Ton weiter */ }
   }
-  return { STATUS, KURZ, FERTIG, esc, uhr, wann, id, navi, lesen, merken, marke, frage, daneben, signal, /*LISTE>*/ Liste, /*<LISTE*/ };
+  return { STATUS, KURZ, FERTIG, esc, uhr, wann, id, navi, lesen, merken, marke, frage, daneben, signal, waehlen, verkleinern, bildListe, bilderFuellen, bildGross, /*LISTE>*/ Liste, /*<LISTE*/ };
+})();
+// Anleitungen, eine je Ansicht. bauen.py setzt in jede Datei nur die passende ein.
+const HILFE = (() => {
+  const S = (t, h) => `<div class="hs"><b>${t}</b>${h}</div>`, G = (...x) => `<div class="hg">${x.join("")}</div>`, W = (h) => `<p class="hw">${h}</p>`;
+  const T = (t, h, auf) => `<details class="hilfe"${auf ? " open" : ""}><summary>${t}</summary><div class="hi">${h}</div></details>`;
+  /*EINHEIT>*/
+  const ABLAUF = [
+    S("Antworten", "<p><b>Verstanden</b>: Einsatz angekommen, ihr fahrt später.<br><b>Verstanden, Status 3</b>: ihr fahrt sofort los.<br><b>Nicht möglich</b>: Grund antippen, die EAFüSt verteilt neu.</p>"),
+    S("Hinfahren", "<p>Einsatz antippen, dann <b>Navigation starten</b>.</p>"),
+    S("Status melden", "<p><b>3</b> beim Losfahren, <b>4</b> bei Ankunft. Die Tasten stehen beim Einsatz.</p>"),
+    S("Rückmeldung geben", "<p>Passenden Text antippen, er geht sofort raus. Eigenen Text oben eintippen und <b>Senden</b>.</p>"),
+    S("Fotos machen", "<p>Beim Einsatz auf <b>Foto aufnehmen</b> tippen. Das Bild wird automatisch hochgeladen. Bitte keine Personen und Kennzeichen fotografieren, wenn es nicht nötig ist.</p>"),
+    S("Einsatz beenden", "<p><b>1</b> (frei über Funk) oder <b>2</b> (frei auf Wache) drücken, dann <b>Ja, Einsatz beendet</b>.</p>"),
+  ];
+  const nummern = (l, ab = 1) => l.map((x, i) => x.replace("<b>", `<b>${i + ab}. `));
+  const NOTFALL = W("<b>Alles hier geht nur an die EAFüSt, nicht an die Leitstelle.</b> Das gilt auch für 5 und 0. In einer Notlage Funk oder 112 benutzen.");
+  const FUNKLOCH = "<li><b>Kein Netz?</b> Einfach weiterarbeiten. Status, Texte und Fotos werden gespeichert und später mit der richtigen Uhrzeit gesendet. Bis dahin steht „wird übertragen“ dabei.</li>";
+  /*<EINHEIT*/
+  
+  /*EXTERN>*/
+  const extern = T("Anleitung: So funktioniert diese Seite", W("<b>Seite offen, Bildschirm an und Ton laut lassen.</b> Ist das Handy gesperrt oder die Seite zu, meldet sie sich nicht. Neue Einsätze erscheinen von selbst, meist innerhalb von 10 Sekunden.") + G(...nummern(ABLAUF)) + NOTFALL
+    + `<ul>${FUNKLOCH}<li><b>Mehrere Leute</b> können denselben Link und dasselbe Passwort gleichzeitig benutzen. Alle sehen denselben Stand.</li><li><b>Neu anmelden</b> müsst ihr euch nach 24 Stunden ohne Nutzung, spätestens nach drei Tagen.</li><li><b>Falsch abgelehnt?</b> Beim Einsatz auf <b>Doch übernehmen</b> tippen.</li><li><b>Blauer Text „EAFüSt:“</b> im Verlauf ist ein Hinweis an euch.</li><li><b>Fotos</b> sehen nur ihr, die EAFüSt und die Fahrzeuge aus Naila.</li></ul>`);
+  const anmelden = T("Hilfe zur Anmeldung", "<ul><li>Link und Passwort bekommt ihr von der EAFüSt Naila, das Passwort meist am Telefon.</li><li>Groß- und Kleinschreibung und Bindestriche genau so eingeben.</li><li>Nach fünf falschen Versuchen muss man kurz warten.</li><li>Steht hier „Link nicht gültig“, wurde er gesperrt oder ist abgelaufen. Die EAFüSt kann ihn wieder freigeben.</li></ul>");
+  /*<EXTERN*/
+  
+  return {  /*EXTERN>*/ extern, anmelden, /*<EXTERN*/  };
 })();
 // Externe Seite der EAFüSt. Läuft ohne Home-Assistant-Anmeldung.
 (() => {
@@ -234,9 +336,9 @@ const EAF = (() => {
   let liste = null, summe = null, stand = 0, weg = false, takt = null;
 
   async function ruf(aktion, daten = {}) {
-    let r;
+    let r; const bild = daten instanceof Blob;
     try {
-      r = await fetch(`/api/eafuest/${encodeURIComponent(link)}/${aktion}`, { method: "POST", credentials: "same-origin", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(daten), signal: AbortSignal.timeout(15000) });
+      r = await fetch(`/api/eafuest/${encodeURIComponent(link)}/${aktion}`, { method: "POST", credentials: "same-origin", cache: "no-store", headers: { "Content-Type": bild ? "image/jpeg" : "application/json", "X-EAFueSt": "1" }, body: bild ? daten : JSON.stringify(daten), signal: AbortSignal.timeout(bild ? 90000 : 15000) });
     } catch (e) { throw Object.assign(new Error("Keine Verbindung"), { netz: true }); }
     let j = {};
     try { j = await r.json(); } catch (e) { /* Fehlerseite statt JSON */ }
@@ -252,7 +354,10 @@ const EAF = (() => {
     if (!d.unveraendert) {
       summe = d.summe;
       liste = liste || new EAF.Liste({
-        wurzel: $("einsaetze"), schluessel: "eaf-" + link.slice(0, 8), oben, erinnern: true,
+        wurzel: $("einsaetze"), schluessel: "eaf-" + link.slice(0, 8), oben, erinnern: true, hilfe: HILFE.extern,
+        bildUrl: async (pfad, groesse) => `/api/eafuest/${encodeURIComponent(link)}/bild/${pfad}/${groesse}`,
+        bildSenden: async (x) => { try { uebernehmen(await ruf(`bild/${x.einsatz}?${new URLSearchParams({ zeit: x.zeit, kennung: x.kennung })}`, x.blob)); } catch (e) { if (e.anmelden) anmeldung("Bitte neu anmelden, deine Bilder werden danach übertragen."); throw e; } },
+        bildWeg: async (einsatz, bild) => uebernehmen(await ruf("bild_loeschen", { einsatz, bild })),
         senden: async (x) => { try { uebernehmen(await ruf("melden", x)); } catch (e) { if (e.anmelden) anmeldung("Bitte neu anmelden, deine Meldung wird danach übertragen."); if (e.ungueltig) ungueltig(e.message); throw e; } },
       });
       liste.daten(d); document.title = `${d.einheit.name} · EAFüSt`;
@@ -274,7 +379,7 @@ const EAF = (() => {
 
   $("anmelden").addEventListener("submit", async (ev) => {
     ev.preventDefault(); const b = ev.target.querySelector("button"); b.disabled = true;
-    try { await ruf("anmelden", { passwort: $("passwort").value }); $("passwort").value = ""; summe = null; zeige("lade"); starten(); if (liste) liste.ausgang.los(); }
+    try { await ruf("anmelden", { passwort: $("passwort").value }); $("passwort").value = ""; summe = null; zeige("lade"); starten(); if (liste) { liste.ausgang.los(); liste.bilder.los(); } }
     catch (e) { if (e.ungueltig) ungueltig(e.message); else anmeldung(e.message); }
     b.disabled = false;
   });
@@ -285,5 +390,6 @@ const EAF = (() => {
     location.reload();
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && $("anmelden").hidden) holen(); });
+  $("hilfe").innerHTML = HILFE.anmelden;
   starten();
 })();

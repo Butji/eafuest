@@ -5,9 +5,9 @@
   let liste = null, summe = null, stand = 0, weg = false, takt = null;
 
   async function ruf(aktion, daten = {}) {
-    let r;
+    let r; const bild = daten instanceof Blob;
     try {
-      r = await fetch(`/api/eafuest/${encodeURIComponent(link)}/${aktion}`, { method: "POST", credentials: "same-origin", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(daten), signal: AbortSignal.timeout(15000) });
+      r = await fetch(`/api/eafuest/${encodeURIComponent(link)}/${aktion}`, { method: "POST", credentials: "same-origin", cache: "no-store", headers: { "Content-Type": bild ? "image/jpeg" : "application/json", "X-EAFueSt": "1" }, body: bild ? daten : JSON.stringify(daten), signal: AbortSignal.timeout(bild ? 90000 : 15000) });
     } catch (e) { throw Object.assign(new Error("Keine Verbindung"), { netz: true }); }
     let j = {};
     try { j = await r.json(); } catch (e) { /* Fehlerseite statt JSON */ }
@@ -23,7 +23,10 @@
     if (!d.unveraendert) {
       summe = d.summe;
       liste = liste || new EAF.Liste({
-        wurzel: $("einsaetze"), schluessel: "eaf-" + link.slice(0, 8), oben, erinnern: true,
+        wurzel: $("einsaetze"), schluessel: "eaf-" + link.slice(0, 8), oben, erinnern: true, hilfe: HILFE.extern,
+        bildUrl: async (pfad, groesse) => `/api/eafuest/${encodeURIComponent(link)}/bild/${pfad}/${groesse}`,
+        bildSenden: async (x) => { try { uebernehmen(await ruf(`bild/${x.einsatz}?${new URLSearchParams({ zeit: x.zeit, kennung: x.kennung })}`, x.blob)); } catch (e) { if (e.anmelden) anmeldung("Bitte neu anmelden, deine Bilder werden danach übertragen."); throw e; } },
+        bildWeg: async (einsatz, bild) => uebernehmen(await ruf("bild_loeschen", { einsatz, bild })),
         senden: async (x) => { try { uebernehmen(await ruf("melden", x)); } catch (e) { if (e.anmelden) anmeldung("Bitte neu anmelden, deine Meldung wird danach übertragen."); if (e.ungueltig) ungueltig(e.message); throw e; } },
       });
       liste.daten(d); document.title = `${d.einheit.name} · EAFüSt`;
@@ -45,7 +48,7 @@
 
   $("anmelden").addEventListener("submit", async (ev) => {
     ev.preventDefault(); const b = ev.target.querySelector("button"); b.disabled = true;
-    try { await ruf("anmelden", { passwort: $("passwort").value }); $("passwort").value = ""; summe = null; zeige("lade"); starten(); if (liste) liste.ausgang.los(); }
+    try { await ruf("anmelden", { passwort: $("passwort").value }); $("passwort").value = ""; summe = null; zeige("lade"); starten(); if (liste) { liste.ausgang.los(); liste.bilder.los(); } }
     catch (e) { if (e.ungueltig) ungueltig(e.message); else anmeldung(e.message); }
     b.disabled = false;
   });
@@ -56,5 +59,6 @@
     location.reload();
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && $("anmelden").hidden) holen(); });
+  $("hilfe").innerHTML = HILFE.anmelden;
   starten();
 })();

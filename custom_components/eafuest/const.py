@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "eafuest"
 NAME: Final = "EAFüSt"
-VERSION: Final = "0.2.0"
+VERSION: Final = "0.3.0"
 
 SPEICHER_VERSION: Final = 1
 
@@ -80,9 +80,13 @@ MELDUNG_ALLE_SEKUNDEN: Final = 60
 MELDUNG_HOECHSTENS: Final = 10
 MELDUNG_ZIEL: Final = "/fahrzeug-tablet/eafuest"
 
+BILDER_JE_EINSATZ: Final = 80
+BILDER_JE_EXTERNER_EINHEIT: Final = 25
+
 EREIGNIS_NEU: Final = f"{DOMAIN}_neuer_einsatz"
 EREIGNIS_ZUGEWIESEN: Final = f"{DOMAIN}_zugewiesen"
 EREIGNIS_ANTWORT: Final = f"{DOMAIN}_antwort"
+EREIGNIS_BILD: Final = f"{DOMAIN}_bild"
 EREIGNIS_STATUS: Final = f"{DOMAIN}_status"
 EREIGNIS_RUECKMELDUNG: Final = f"{DOMAIN}_rueckmeldung"
 

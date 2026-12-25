@@ -25,14 +25,14 @@ from .zentrale import Fehler, Zentrale
 
 _LOGGER = logging.getLogger(__name__)
 
-_COOKIE = "eafuest"
+COOKIE = "eafuest"
 _FEHLVERSUCHE = 5
 _FEHLVERSUCHE_LINK = 40
-_KOPF = {
+KOPF = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": (
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
-        "img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        "img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     ),
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
@@ -92,7 +92,7 @@ class SeiteView(HomeAssistantView):
 
     async def get(self, request: web.Request, link: str) -> web.Response:
         """Seite ausliefern."""
-        return web.Response(body=self._seite, content_type="text/html", charset="utf-8", headers=_KOPF)
+        return web.Response(body=self._seite, content_type="text/html", charset="utf-8", headers=KOPF)
 
 
 class DateiView(HomeAssistantView):
@@ -112,7 +112,7 @@ class DateiView(HomeAssistantView):
         return web.Response(
             body=self._dateien[name],
             content_type=_ARTEN[name],
-            headers={**_KOPF, "Cache-Control": "public, max-age=3600"},
+            headers={**KOPF, "Cache-Control": "public, max-age=3600"},
         )
 
 
@@ -129,7 +129,7 @@ class ApiView(HomeAssistantView):
 
     @staticmethod
     def _antwort(inhalt: dict[str, Any], status: HTTPStatus = HTTPStatus.OK) -> web.Response:
-        return web.json_response(inhalt, status=status, headers=_KOPF)
+        return web.json_response(inhalt, status=status, headers=KOPF)
 
     async def post(self, request: web.Request, link: str, aktion: str) -> web.Response:
         """Alle Aufrufe der Seite."""
@@ -159,7 +159,7 @@ class ApiView(HomeAssistantView):
             )
         if aktion == "anmelden":
             return await self._anmelden(request, z, einheit, link, daten)
-        schluessel = request.cookies.get(_COOKIE)
+        schluessel = request.cookies.get(COOKIE)
         if not z.sitzung_pruefen(einheit, schluessel):
             return self._antwort({"fehler": "Bitte anmelden", "anmelden": True}, HTTPStatus.UNAUTHORIZED)
         if aktion == "daten":
@@ -169,10 +169,21 @@ class ApiView(HomeAssistantView):
             return self._antwort(stand)
         if aktion == "melden":
             return self._melden(z, einheit, daten)
+        if aktion == "bild_loeschen":
+            try:
+                await z.bild_loeschen(
+                    str(daten.get("einsatz"))[:64],
+                    str(daten.get("bild"))[:64],
+                    f"{einheit['name']} (extern)",
+                    einheit=einheit["id"],
+                )
+            except Fehler as err:
+                return self._antwort({"fehler": str(err)}, HTTPStatus.CONFLICT)
+            return self._antwort(z.fuer_extern(einheit))
         if aktion == "abmelden":
             z.sitzung_beenden(schluessel)
             antwort = self._antwort({"ok": True})
-            antwort.del_cookie(_COOKIE, path=f"/api/{DOMAIN}/{link}")
+            antwort.del_cookie(COOKIE, path=f"/api/{DOMAIN}/{link}")
             return antwort
         return self._antwort({"fehler": "Unbekannt"}, HTTPStatus.NOT_FOUND)
 
@@ -194,7 +205,7 @@ class ApiView(HomeAssistantView):
         self._bremse.erfolg(link, adresse)
         antwort = self._antwort({"ok": True})
         antwort.set_cookie(
-            _COOKIE,
+            COOKIE,
             z.sitzung_beginnen(einheit),
             path=f"/api/{DOMAIN}/{link}",
             max_age=72 * 3600,
