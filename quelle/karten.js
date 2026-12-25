@@ -1,12 +1,13 @@
 // EAFüSt-Karten für Home Assistant (FF Naila) – erstellt von Claude
-// Karten: eafuest-dispo-card (Einsätze verteilen), eafuest-einheiten-card (Einheiten, Links, Passwörter),
-// eafuest-einsaetze-card (Fahrzeug-Tablet). Daten kommen aus der Integration „EAFüSt“ (GitHub Butji/eafuest).
+// Karten: eafuest-dispo-card (Einsätze verteilen), eafuest-einheiten-card (Einheiten, Links, Passwörter) in
+// eafuest-leitstelle.js; eafuest-einsaetze-card (Fahrzeug-Tablet) in eafuest-tablet.js. Daten kommen aus der Integration „EAFüSt“ (GitHub Butji/eafuest).
 // Quelle: Ordner „quelle“ im Repository, zusammengesetzt mit bauen.py.
 (() => {
 const VERSION = "__VERSION__";
 /*__GEMEINSAM__*/
 const CSS = `/*__CSS__*/`;
 const { STATUS, FERTIG, esc, uhr, wann, marke, frage, daneben, lesen, merken, signal } = EAF;
+const nein = (z) => !!z.antwort && z.antwort.art === "nein", wartet = (z) => z.antwort === null && z.status == null; // ohne Feld: Integration vor 0.2
 const ARTEN = { fahrzeug: "Fahrzeuge Naila", ort: "Außenorte", extern: "Externe Kräfte" };
 const STAND = { neu: "Neu", zugewiesen: "Zugewiesen", anfahrt: "Übernommen", vor_ort: "Vor Ort", erledigt: "Erledigt" };
 const THEMA = `:host { display: block; --eaf-bg: var(--primary-background-color); --eaf-karte: var(--card-background-color, #1e2126); --eaf-text: var(--primary-text-color); --eaf-leise: var(--secondary-text-color); --eaf-linie: var(--divider-color); --eaf-knopf: color-mix(in srgb, var(--primary-text-color) 11%, var(--card-background-color, #1e2126)); --eaf-feld: color-mix(in srgb, var(--primary-text-color) 7%, var(--card-background-color, #1e2126)); --eaf-link: var(--primary-color); }
@@ -35,7 +36,11 @@ const quelle = {
     if (m.art === "alles") this.d = { ...m, einsaetze: new Map(m.einsaetze.map((e) => [e.id, e])) };
     else if (m.art === "ende") { this.wieder = setTimeout(() => this.abo(), 3000); return; }
     else if (!d) return;
-    else if (m.art === "einsatz") { const neu = !d.einsaetze.has(m.einsatz.id); d.einsaetze.set(m.einsatz.id, m.einsatz); if (neu && m.einsatz.stand === "neu") this.hoerer.forEach((k) => k.eingang && k.eingang(m.einsatz)); }
+    else if (m.art === "hinweis") { this.hoerer.forEach((k) => k.dispoHinweis && k.dispoHinweis(m.text)); return; }
+    else if (m.art === "einsatz") {
+      const alt = d.einsaetze.get(m.einsatz.id), neu = !alt, abs = m.einsatz.zuweisungen.filter(nein).find((z) => alt && alt.zuweisungen.some((y) => y.e === z.e && !nein(y)));
+      if (abs) this.hoerer.forEach((k) => k.absage && k.absage(m.einsatz, abs));
+      d.einsaetze.set(m.einsatz.id, m.einsatz); if (neu && m.einsatz.stand === "neu") this.hoerer.forEach((k) => k.eingang && k.eingang(m.einsatz)); }
     else if (m.art === "weg") d.einsaetze.delete(m.id);
     else if (m.art === "einheiten") {
       const vorher = new Map(d.einheiten.map((e) => [e.id, e.sprechwunsch]));
@@ -85,7 +90,7 @@ class Basis extends HTMLElement {
 }
 
 const einheit = (d, z) => d.einheiten.find((x) => x.id === z.e) || { id: z.e, name: z.name || "Gelöschte Einheit", art: "extern", status: 2 };
-const lage = (d, k) => { let offen = 0; for (const e of d.einsaetze.values()) if (e.stand !== "erledigt" && e.zuweisungen.some((z) => z.e === k && z.status !== FERTIG)) offen++; return offen; };
+const lage = (d, k) => { let offen = 0; for (const e of d.einsaetze.values()) if (e.stand !== "erledigt" && e.zuweisungen.some((z) => z.e === k && z.status !== FERTIG && !nein(z))) offen++; return offen; };
 const kopieren = async (text) => {
   try { await navigator.clipboard.writeText(text); return true; } catch (e) {
     const t = document.createElement("textarea"); t.value = text; t.style.cssText = "position:fixed;opacity:0"; document.body.append(t); t.select();
@@ -93,12 +98,13 @@ const kopieren = async (text) => {
   }
 };
 
+/*LEITSTELLE>*/
 /* ---------------------------------------------------------------- Disposition */
 class Dispo extends Basis {
   stil() { return `
     .leiste { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; } .leiste h1 { font-size: 24px; margin: 0; flex: 1 1 auto; }
     .post { display: inline-flex; align-items: center; min-height: 40px; padding: 4px 12px; border-radius: 12px; color: var(--eaf-leise); font-size: 14px; } .post.aus { background: var(--gelb); color: #fff; } .post.rot { color: #fff; }
-    .wunsch { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; font-size: 18px; } .wunsch span { flex: 1; } .wunsch button { background: rgba(255,255,255,.22); }
+    .wunsch { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; font-size: 18px; } .wunsch span { flex: 1; } .wunsch button { background: rgba(255,255,255,.22); } .wunsch .marke { background: rgba(255,255,255,.18); } .wunsch.absage { background: var(--rot); } .wunsch.stumm { background: var(--gelb); }
     .reiter { display: none; gap: 6px; margin-bottom: 10px; } .reiter button { flex: 1; padding: 8px 4px; font-size: 15px; } .reiter button.an { background: var(--blau); color: #fff; }
     .spalten { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.2fr) minmax(250px, .7fr); gap: 14px; align-items: start; }
     .schmal .reiter { display: flex; } .schmal .spalten { grid-template-columns: minmax(0, 1fr); } .schmal .spalte:not(.an) { display: none; }
@@ -127,6 +133,8 @@ class Dispo extends Basis {
   }
   leer(t) { this._w.querySelector(".wuensche").innerHTML = `<p class="leer">${esc(t)}</p>`; this._w.querySelector(".spalten").hidden = true; }
   eingang() { signal(2); }
+  absage(e, z) { signal(3); this.toast(`${einheit(quelle.d, z).name}: nicht möglich${z.antwort.grund ? ` (${z.antwort.grund})` : ""}, ${e.stichwort}`, true); }
+  dispoHinweis(t) { this.toast(t); }
   wunsch(e) { signal(e.sprechwunsch.status === 0 ? 4 : 1); }
   setze(el, html) { if (el._h !== html) { el._h = html; el.innerHTML = html; } }
   zeichnen(d) {
@@ -136,7 +144,7 @@ class Dispo extends Basis {
     const p = d.postfach, post = $(".post");
     post.className = "post" + (!p.aktiv ? " aus" : p.ok === false ? " rot" : "");
     post.textContent = !p.aktiv ? "Kein Postfach eingerichtet" : p.ok === false ? `Postfach gestört: ${p.fehler}` : p.geprueft ? `Postfach geprüft ${uhr(p.geprueft)}` : "Postfach wird geprüft …";
-    this.setze($(".wuensche"), d.einheiten.filter((e) => e.sprechwunsch).map((e) => { const x = d.einsaetze.get(e.sprechwunsch.einsatz); return `<div class="wunsch${e.sprechwunsch.status === 0 ? " dringend" : ""}"><b class="marke s${e.sprechwunsch.status}">${e.sprechwunsch.status}</b><span><b>${esc(e.name)}</b> · ${STATUS[e.sprechwunsch.status]} · ${wann(e.sprechwunsch.zeit)}${x ? `<br>${esc(x.stichwort)}, ${esc(x.adresse)}` : ""}</span><button data-q="${esc(e.id)}">Erledigt</button></div>`; }).join(""));
+    this.setze($(".wuensche"), d.einheiten.filter((e) => e.sprechwunsch).map((e) => { const x = d.einsaetze.get(e.sprechwunsch.einsatz); return `<div class="wunsch${e.sprechwunsch.status === 0 ? " dringend" : ""}"><b class="marke s${e.sprechwunsch.status}">${e.sprechwunsch.status}</b><span><b>${esc(e.name)}</b> · ${STATUS[e.sprechwunsch.status]} · ${wann(e.sprechwunsch.zeit)}${x ? `<br>${esc(x.stichwort)}, ${esc(x.adresse)}` : ""}</span><button data-q="${esc(e.id)}">Erledigt</button></div>`; }).join("") + this.offeneAntworten(d));
     const alle = [...d.einsaetze.values()], neu = alle.filter((e) => e.stand === "neu").sort((a, b) => a.zeit.localeCompare(b.zeit));
     const lauf = alle.filter((e) => ["zugewiesen", "anfahrt", "vor_ort"].includes(e.stand)).sort((a, b) => a.zeit.localeCompare(b.zeit));
     const erl = alle.filter((e) => e.stand === "erledigt").sort((a, b) => b.erledigt.localeCompare(a.erledigt));
@@ -153,12 +161,29 @@ class Dispo extends Basis {
     this.setze($('[data-sp="einheiten"]'), Object.entries(ARTEN).map(([a, t]) => { const x = d.einheiten.filter((e) => e.art === a); return x.length ? `<header><h2>${t}</h2></header>${x.map((e) => { const n = lage(d, e.id); return `<button class="eh" data-einheit="${esc(e.id)}">${marke(e.status)}<span>${esc(e.name)}<br><small>${n ? `${n} offene${n === 1 ? "r Einsatz" : " Einsätze"}` : "kein Einsatz"}</small></span></button>`; }).join("")}` : ""; }).join(""));
     if (this._offen) this._offen();
   }
+  // Absagen und ausbleibende Antworten stehen oben, bis neu zugewiesen oder geantwortet ist.
+  offeneAntworten(d) {
+    const l = [];
+    for (const e of d.einsaetze.values()) if (e.stand !== "erledigt") for (const z of e.zuweisungen) {
+      const min = Math.floor((Date.now() - Date.parse(z.seit)) / 60000), u = einheit(d, z);
+      if (nein(z)) l.push([0, `<div class="wunsch absage"><b class="marke">✗</b><span><b>${esc(u.name)}</b> kann nicht übernehmen${z.antwort.grund ? `: ${esc(z.antwort.grund)}` : ""}<br>${esc(e.stichwort)}, ${esc(e.adresse)}</span><button data-zuweisen="${esc(e.id)}">Neu zuweisen</button></div>`]);
+      else if (wartet(z) && min >= 3) l.push([1, `<div class="wunsch stumm"><b class="marke">?</b><span><b>${esc(u.name)}</b> antwortet nicht, seit ${min} min<br>${esc(e.stichwort)}, ${esc(e.adresse)}</span>${u.meldet_an ? `<button data-erinnern="${esc(e.id)}|${esc(z.e)}">Erneut melden</button>` : `<button data-einsatz="${esc(e.id)}">Öffnen</button>`}</div>`]);
+    }
+    l.sort((a, b) => a[0] - b[0]);
+    return l.slice(0, 4).map((x) => x[1]).join("") + (l.length > 4 ? `<p class="leise">und ${l.length - 4} weitere ohne Antwort oder mit Absage</p>` : "");
+  }
+  chip(d, z) {
+    const n = esc(einheit(d, z).name);
+    if (nein(z)) return `<span class="chip">${'<b class="marke klein s4">✗</b>'}${n}: nicht möglich</span>`;
+    if (wartet(z)) return `<span class="chip"><b class="marke klein sw">?</b>${n}: keine Antwort</span>`;
+    return `<span class="chip">${marke(z.status, true)}${n}${z.status == null ? ": verstanden" : ""}</span>`;
+  }
   karte(d, e) {
     const rm = [...e.verlauf].reverse().find((v) => v.art === "rueckmeldung"), min = Math.floor((Date.now() - Date.parse(e.zeit)) / 60000);
     const text = [e.alarmtext, e.objekt].filter((t) => t && t !== e.stichwort).join(" · ");
     return `<article class="ek ${e.stand}"><button class="inhalt" data-einsatz="${esc(e.id)}"><span class="z1"><span>${wann(e.zeit)}${e.stand === "neu" && min < 600 ? ` · seit ${min} min` : ""}</span><span>${e.stand === "neu" ? esc(e.nummer) : STAND[e.stand]}</span></span>
       <strong>${e.pruefen ? '<i class="pruefen">Bitte prüfen</i> ' : ""}${esc(e.stichwort)}</strong><span>${esc(e.adresse || "Keine Adresse")}</span>${text ? `<span class="t">${esc(text)}</span>` : ""}${rm ? `<span class="rm"><b>${wann(rm.t)}</b> ${esc(einheit(d, rm).name)}: ${esc(rm.text)}</span>` : ""}
-      ${e.zuweisungen.length ? `<span class="chips">${e.zuweisungen.map((z) => `<span class="chip">${marke(z.status, true)}${esc(einheit(d, z).name)}</span>`).join("")}</span>` : ""}</button>
+      ${e.zuweisungen.length ? `<span class="chips">${e.zuweisungen.map((z) => this.chip(d, z)).join("")}</span>` : ""}</button>
       ${e.stand === "neu" ? `<button class="zu blau" data-zuweisen="${esc(e.id)}">Zuweisen</button>` : ""}</article>`;
   }
   async klick(ev) {
@@ -167,6 +192,7 @@ class Dispo extends Basis {
     else if (x.ort !== undefined) { this._ort = x.ort || null; this.neu(); }
     else if (x.q) this.tu("eafuest/quittieren", { einheit: x.q });
     else if (x.zuweisen) this.zuweisen(x.zuweisen);
+    else if (x.erinnern) { const [a, u] = x.erinnern.split("|"); this.tu("eafuest/erinnern", { einsatz: a, einheit: u }, "Tablet wird erneut gerufen"); }
     else if (x.einsatz) this.einsatz(x.einsatz);
     else if (x.einheit) this.einheit(x.einheit);
     else if (x.a === "umschalten") { this._zeig = this._zeig === "erledigt" ? "laufend" : "erledigt"; if (this._r === "erledigt" || this._r === "laufend") this._r = this._zeig; this.neu(); }
@@ -198,11 +224,11 @@ class Dispo extends Basis {
   }
   zuweisen(k) {
     const e0 = quelle.d.einsaetze.get(k); if (!e0) return;
-    const an = new Set(e0.zuweisungen.map((z) => z.e));
+    const an = new Set(e0.zuweisungen.filter((z) => !nein(z)).map((z) => z.e)), ab = new Set(e0.zuweisungen.filter(nein).map((z) => z.e));
     this.fenster(() => {
       const d = quelle.d, e = d.einsaetze.get(k); if (!e) return null;
       const vor = d.einheiten.find((x) => x.art !== "fahrzeug" && e.ort && x.name.toLowerCase().includes(e.ort.toLowerCase()));
-      const knopf = (x, v) => { const n = lage(d, x.id); return `<button data-e="${esc(x.id)}" class="${an.has(x.id) ? "an" : ""}${v ? " vor" : ""}" aria-pressed="${an.has(x.id)}">${marke(x.status, true)}<span>${esc(x.name)}<small>${n ? `${n} offen` : x.status === 6 ? "nicht bereit" : "frei"}</small></span></button>`; };
+      const knopf = (x, v) => { const n = lage(d, x.id); return `<button data-e="${esc(x.id)}" class="${an.has(x.id) ? "an" : ""}${v ? " vor" : ""}" aria-pressed="${an.has(x.id)}">${marke(x.status, true)}<span>${esc(x.name)}<small>${ab.has(x.id) ? "hat abgelehnt" : n ? `${n} offen` : x.status === 6 ? "nicht bereit" : "frei"}</small></span></button>`; };
       return `<h2>Zuweisen</h2><p><b>${esc(e.stichwort)}</b><br>${esc(e.adresse)}</p>${vor ? `<h3>Zuständiger Ort</h3><div class="wahl">${knopf(vor, true)}</div>` : ""}
         ${Object.entries(ARTEN).map(([a, t]) => { const l = d.einheiten.filter((x) => x.art === a && x !== vor); return l.length ? `<h3>${t}</h3><div class="wahl">${l.map((x) => knopf(x)).join("")}</div>` : ""; }).join("")}
         <div class="reihe"><button data-zu>Abbrechen</button><button class="blau" data-ok="1">Zuweisen${an.size ? ` (${an.size})` : ""}</button></div>`;
@@ -213,21 +239,22 @@ class Dispo extends Basis {
     }, true);
   }
   einsatz(k, fest) {
-    const VT = { eingang: "Eingegangen", protokoll: "", geaendert: "Angaben geändert", zugewiesen: "zugewiesen", abgezogen: "abgezogen", erledigt: "Einsatz erledigt", geoeffnet: "Einsatz wieder geöffnet" };
+    const VT = { antwort: "", eingang: "Eingegangen", protokoll: "", geaendert: "Angaben geändert", zugewiesen: "zugewiesen", abgezogen: "abgezogen", erledigt: "Einsatz erledigt", geoeffnet: "Einsatz wieder geöffnet" };
     this.fenster(() => {
       const d = quelle.d, e = fest || d.einsaetze.get(k); if (!e) return null; const zu = e.stand === "erledigt";
       return `<div class="kopfz"><h2>${esc(e.stichwort)}</h2><button data-zu>Schließen</button></div><p>${esc(e.adresse || "Keine Adresse")}${e.adresse ? ` · <a style="color:var(--eaf-link)" href="${esc(EAF.navi(e.adresse))}" target="_blank" rel="noopener noreferrer">Karte</a>` : ""}</p>
         ${e.pruefen ? '<p><i class="pruefen">Bitte prüfen</i> Das Protokoll ließ sich nicht vollständig auslesen.</p>' : ""}
         ${e.alarmtext ? `<p class="text">${esc(e.alarmtext)}</p>` : ""}
         <dl>${[["Stand", STAND[e.stand]], ["Nummer", e.nummer], ["Zeit", wann(e.zeit)], ["Art", e.beschreibung], ["Objekt", e.objekt], ["Kategorie", e.kategorie], ["Zusatz", e.zusatz], ["Lagemeldungen", e.lagemeldungen]].filter((x) => x[1]).map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join("")}</dl>
-        <h3>Einheiten</h3>${e.zuweisungen.map((z) => { const u = einheit(d, z); return `<div class="zf">${marke(z.status)}<span>${esc(u.name)}<small>${z.status === FERTIG ? `beendet ${wann(z.ende)}` : [["zugewiesen", z.seit], ["übernommen", z.t3], ["vor Ort", z.t4]].filter((x) => x[1]).map((x) => `${x[0]} ${wann(x[1])}`).join(" · ")}</small></span>${zu || fest ? "" : `<button data-melden="${esc(z.e)}">Status</button>`}</div>`; }).join("") || '<p class="leise">Noch keine Einheit zugewiesen.</p>'}
+        <h3>Einheiten</h3>${e.zuweisungen.map((z) => { const u = einheit(d, z); return `<div class="zf">${marke(z.status)}<span>${esc(u.name)}<small>${z.status === FERTIG ? `beendet ${wann(z.ende)}` : [["zugewiesen", z.seit], [nein(z) ? `nicht möglich${z.antwort.grund ? ` (${esc(z.antwort.grund)})` : ""}` : "verstanden", z.antwort && z.antwort.zeit], ["übernommen", z.t3], ["vor Ort", z.t4]].filter((x) => x[1]).map((x) => `${x[0]} ${wann(x[1])}`).join(" · ")}${wartet(z) ? ` · <b>keine Antwort</b>${z.meldung ? `, Tablet ${z.meldung.anzahl}× gerufen, zuletzt ${wann(z.meldung.zuletzt)}${z.meldung.ok ? "" : ", nicht zustellbar"}` : u.meldet_an ? "" : ", kein Tablet hinterlegt"}` : ""}</small></span>${zu || fest ? "" : `${wartet(z) && u.meldet_an ? `<button data-erinnern="${esc(z.e)}">Erneut melden</button>` : ""}<button data-melden="${esc(z.e)}">Status</button>`}</div>`; }).join("") || '<p class="leise">Noch keine Einheit zugewiesen.</p>'}
         ${fest ? "" : `<div class="reihe"><button class="blau" data-tun="zuweisen">${e.zuweisungen.length ? "Zuweisung ändern" : "Zuweisen"}</button><button data-tun="felder">Bearbeiten</button><button data-tun="${zu ? "oeffnen" : "erledigt"}">${zu ? "Wieder öffnen" : "Als erledigt abschließen"}</button></div>
         <h3>Eintrag der EAFüSt</h3><textarea data-feld="notiz" rows="2" maxlength="1000" placeholder="Text"></textarea><div class="reihe"><button data-tun="hinweis">An Einheiten senden</button><button data-tun="notiz">Nur intern notieren</button></div>`}
         <h3>So sehen externe Kräfte den Text</h3><div class="vorschau">${esc(e.text_extern ?? e.text_automatisch) || '<span class="leise">Kein Text, nur Stichwort und Adresse.</span>'}</div>
-        <h3>Verlauf</h3><ul class="verlauf">${[...e.verlauf].reverse().map((v) => { const n = v.e ? esc(einheit(d, v).name) : ""; const t = v.art === "status" ? `Status ${v.status} · ${STATUS[v.status]}${v.fertig ? " · beendet" : ""}` : v.art === "hinweis" ? `An Einheiten: ${v.text}` : v.art === "notiz" ? `Intern: ${v.text}` : v.text || VT[v.art] || v.art; return `<li><b>${wann(v.t)}</b><span>${n ? `${n}: ` : ""}${esc(t)} <em>${esc(v.von)}</em></span></li>`; }).join("")}</ul>
+        <h3>Verlauf</h3><ul class="verlauf">${[...e.verlauf].reverse().map((v) => { const n = v.e ? esc(einheit(d, v).name) : ""; const t = v.art === "antwort" ? (v.antwort === "nein" ? `Nicht möglich${v.text ? `: ${v.text}` : ""}` : "Verstanden") : v.art === "status" ? `Status ${v.status} · ${STATUS[v.status]}${v.fertig ? " · beendet" : ""}` : v.art === "hinweis" ? `An Einheiten: ${v.text}` : v.art === "notiz" ? `Intern: ${v.text}` : v.text || VT[v.art] || v.art; return `<li><b>${wann(v.t)}</b><span>${n ? `${n}: ` : ""}${esc(t)} <em>${esc(v.von)}</em></span></li>`; }).join("")}</ul>
         ${fest ? "" : '<div class="reihe"><button data-tun="loeschen">Einsatz löschen</button></div>'}`;
     }, async (x, dlg, malen) => {
       if (x.melden) { this.melden(x.melden, k); return false; }
+      if (x.erinnern) { this.tu("eafuest/erinnern", { einsatz: k, einheit: x.erinnern }, "Tablet wird erneut gerufen"); return false; }
       if (x.tun === "zuweisen") { this.zuweisen(k); return false; }
       if (x.tun === "felder") { this.felder(quelle.d.einsaetze.get(k)); return false; }
       if (x.tun === "erledigt" || x.tun === "oeffnen") {
@@ -249,15 +276,17 @@ class Dispo extends Basis {
   tasten(l) { return `<div class="tasten">${l.map((s) => `<button class="taste s${s}" data-w="${s}"><b>${s}</b><small>${EAF.KURZ[s]}</small></button>`).join("")}</div>`; }
   async melden(u, k) {
     const e = k && quelle.d.einsaetze.get(k), x = quelle.d.einheiten.find((y) => y.id === u); if (!x) return;
-    const s = await frage(this._w, `<h2>Status für ${esc(x.name)}</h2><p class="leise">${e ? `${esc(e.stichwort)}, ${esc(e.adresse)}` : "Ohne Bezug zu einem Einsatz"}</p>${this.tasten(e ? [3, 4, 1, 2, 5, 6] : [1, 2, 6, 5])}<div class="reihe"><button data-w="">Abbrechen</button></div>`);
+    const z = e && e.zuweisungen.find((y) => y.e === u), offen = z && wartet(z);
+    const s = await frage(this._w, `<h2>Status für ${esc(x.name)}</h2><p class="leise">${e ? `${esc(e.stichwort)}, ${esc(e.adresse)}` : "Ohne Bezug zu einem Einsatz"}</p>${this.tasten(e ? [3, 4, 1, 2, 5, 6] : [1, 2, 6, 5])}${offen ? '<h3>Antwort über Funk</h3><div class="reihe"><button class="gruen" data-w="ja">Verstanden</button><button class="rot" data-w="nein">Nicht möglich</button></div>' : ""}<div class="reihe"><button data-w="">Abbrechen</button></div>`);
     if (s === null) return; let fertig = false;
+    if (s === "ja" || s === "nein") { this.tu("eafuest/melden", { einheit: u, einsatz: k, antwort: s }, `${x.name}: ${s === "ja" ? "verstanden" : "nicht möglich"}`); return; }
     if (e && (s === "1" || s === "2")) { const a = await frage(this._w, `<h2>Ist der Einsatz für ${esc(x.name)} beendet?</h2><div class="stapel"><button class="gruen" data-w="ja">Ja, beendet</button><button data-w="nein">Nein, bleibt offen</button></div>`); if (!a) return; fertig = a === "ja"; }
     this.tu("eafuest/melden", { einheit: u, einsatz: k || null, status: Number(s), fertig }, `${x.name}: Status ${s}`);
   }
   einheit(u) {
     this.fenster(() => {
       const d = quelle.d, x = d.einheiten.find((y) => y.id === u); if (!x) return null;
-      const l = [...d.einsaetze.values()].filter((e) => e.stand !== "erledigt" && e.zuweisungen.some((z) => z.e === u && z.status !== FERTIG));
+      const l = [...d.einsaetze.values()].filter((e) => e.stand !== "erledigt" && e.zuweisungen.some((z) => z.e === u && z.status !== FERTIG && !nein(z)));
       return `<div class="kopfz"><h2>${esc(x.name)}</h2><button data-zu>Schließen</button></div><div class="zf">${marke(x.status)}<span>${STATUS[x.status]}${x.status_zeit ? `<small>seit ${wann(x.status_zeit)}</small>` : ""}</span><button data-st="1">Status ändern</button></div>
         <h3>Offene Einsätze</h3>${l.map((e) => `<div class="zf">${marke(e.zuweisungen.find((z) => z.e === u).status)}<span>${esc(e.stichwort)}<small>${esc(e.adresse)}</small></span><button data-oe="${esc(e.id)}">Öffnen</button></div>`).join("") || '<p class="leise">Kein offener Einsatz.</p>'}`;
     }, async (x) => { if (x.st) this.melden(u, null); if (x.oe) this.einsatz(x.oe); return false; });
@@ -306,13 +335,15 @@ class Einheiten extends Basis {
   stil() { return `.mitte { max-width: 900px; margin: 0 auto; } .ez { background: var(--eaf-karte); border-radius: 18px; padding: 12px 16px; margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; } .ez .n { flex: 1 1 220px; min-width: 0; } .ez strong { font-size: 18px; overflow-wrap: anywhere; } .ez small { display: block; color: var(--eaf-leise); } .ez small.an { color: var(--success-color, #43a047); } .ez .kn { display: flex; flex-wrap: wrap; gap: 8px; }
     header.kz { display: flex; align-items: center; gap: 12px; margin: 20px 0 8px; } header.kz h2 { flex: 1; margin: 0; } .felder { display: grid; gap: 12px; } .felder label { display: grid; gap: 4px; color: var(--eaf-leise); font-size: 14px; } .felder label > * { color: var(--eaf-text); } .pw { display: flex; gap: 8px; } .pw input { flex: 1; min-width: 0; font-family: monospace; } .link { background: var(--eaf-feld); border-radius: 14px; padding: 12px; overflow-wrap: anywhere; font-family: monospace; user-select: all; } .qr { display: block; width: min(260px, 70vw); margin: 12px auto; border-radius: 12px; background: #fff; } textarea { resize: vertical; }`; }
   aufbau() { this._w.innerHTML = `<div class="mitte"></div>`; this._w.addEventListener("click", (ev) => { if (!ev.target.closest("dialog")) this.klick(ev); }); }
+  dispoHinweis(t) { this.toast(t); }
   leer(t) { this._w.firstElementChild.innerHTML = `<p class="leer">${esc(t)}</p>`; this._h = null; }
   zeichnen(d) {
     if (!d.dispo) { this.leer("Dieses Konto darf keine Einheiten verwalten. Freischalten: Einstellungen › Geräte & Dienste › EAFüSt › Konfigurieren."); return; }
     const jetzt = Date.now(), zug = (z) => (!z ? "Kein Zugang per Link" : !z.aktiv ? "Link gesperrt" : z.bis && Date.parse(z.bis) < jetzt ? `Link abgelaufen seit ${wann(z.bis)}` : `Link aktiv${z.bis ? ` bis ${wann(z.bis)}` : ""}${z.zuletzt ? ` · letzte Anmeldung ${wann(z.zuletzt)}` : " · noch nicht benutzt"}`);
+    const ruf = (e) => (e.meldet_an ? `Meldungen an ${esc(e.meldet_an)}` : e.art === "fahrzeug" ? "Kein Tablet für Meldungen" : "");
     const gilt = (z) => z && z.aktiv && !(z.bis && Date.parse(z.bis) < jetzt);
     const h = `<header class="kz"><h2>Einheiten und Zugänge</h2><button class="blau" data-a="neu">Einheit anlegen</button></header><p class="leise">Mit Link und Passwort sieht eine Einheit nur ihre eigenen Einsätze und kann Status und Rückmeldungen senden. Ein HA-Konto braucht sie nicht.</p>
-      ${Object.entries(ARTEN).map(([a, t]) => { const l = d.einheiten.filter((e) => e.art === a); return `<header class="kz"><h2>${t}</h2></header>${l.map((e) => `<div class="ez" data-e="${esc(e.id)}"><span class="n"><strong>${esc(e.name)}</strong><small class="${gilt(e.zugang) ? "an" : ""}">${zug(e.zugang)}</small></span><span class="kn">${gilt(e.zugang) ? '<button class="blau" data-a="teilen">Teilen</button><button data-a="zugang">Erneuern</button><button data-a="sperren">Sperren</button>' : `<button data-a="zugang">${e.zugang ? "Link freigeben" : "Link erstellen"}</button>`}<button data-a="aendern">Bearbeiten</button></span></div>`).join("") || '<p class="leise">Noch keine.</p>'}`; }).join("")}
+      ${Object.entries(ARTEN).map(([a, t]) => { const l = d.einheiten.filter((e) => e.art === a); return `<header class="kz"><h2>${t}</h2></header>${l.map((e) => `<div class="ez" data-e="${esc(e.id)}"><span class="n"><strong>${esc(e.name)}</strong><small class="${gilt(e.zugang) ? "an" : ""}">${zug(e.zugang)}</small>${ruf(e) ? `<small>${ruf(e)}</small>` : ""}</span><span class="kn">${gilt(e.zugang) ? '<button class="blau" data-a="teilen">Teilen</button><button data-a="zugang">Erneuern</button><button data-a="sperren">Sperren</button>' : `<button data-a="zugang">${e.zugang ? "Link freigeben" : "Link erstellen"}</button>`}<button data-a="aendern">Bearbeiten</button></span></div>`).join("") || '<p class="leise">Noch keine.</p>'}`; }).join("")}
       <header class="kz"><h2>Vordefinierte Rückmeldungen</h2><button data-a="rueck">Bearbeiten</button></header><p>${d.rueckmeldungen.map(esc).join(" · ")}</p>`;
     if (this._h !== h) { this._h = h; this._w.firstElementChild.innerHTML = h; }
   }
@@ -328,11 +359,12 @@ class Einheiten extends Basis {
     d.addEventListener("close", () => d.remove()); d.showModal(); return d;
   }
   bearbeiten(e) {
-    this.form(`<h2>${e ? "Einheit bearbeiten" : "Einheit anlegen"}</h2><div class="felder"><label>Name<input data-feld="name" maxlength="60" value="${esc(e ? e.name : "")}" placeholder="z. B. FF Selbitz"></label><label>Gruppe<select data-feld="art">${Object.entries(ARTEN).map(([k, t]) => `<option value="${k}"${(e ? e.art : "extern") === k ? " selected" : ""}>${t}</option>`).join("")}</select></label></div>
-      <div class="reihe">${e ? '<button data-weg="1">Löschen</button>' : ""}<button data-zu>Abbrechen</button><button class="blau" data-ok="1">Speichern</button></div>`, async (x, w) => {
+    this.form(`<h2>${e ? "Einheit bearbeiten" : "Einheit anlegen"}</h2><div class="felder"><label>Name<input data-feld="name" maxlength="60" value="${esc(e ? e.name : "")}" placeholder="z. B. FF Selbitz"></label><label>Gruppe<select data-feld="art">${Object.entries(ARTEN).map(([k, t]) => `<option value="${k}"${(e ? e.art : "extern") === k ? " selected" : ""}>${t}</option>`).join("")}</select></label>${e && quelle.d.geraete ? `<label>Kritische Meldung bei neuem Einsatz<select data-feld="geraet"><option value="auto">Automatisch${e.geraet == null && e.meldet_an ? `: ${esc(e.meldet_an)}` : ""}</option><option value=""${e.geraet === "" ? " selected" : ""}>Keine Meldung</option>${(quelle.d.geraete || []).map((g) => `<option${e.geraet === g ? " selected" : ""}>${esc(g)}</option>`).join("")}</select></label>` : ""}</div>
+      ${e && e.meldet_an ? '<div class="reihe"><button data-test="1">Testmeldung senden</button></div>' : ""}<div class="reihe">${e ? '<button data-weg="1">Löschen</button>' : ""}<button data-zu>Abbrechen</button><button class="blau" data-ok="1">Speichern</button></div>`, async (x, w) => {
       if (x.weg) { if (!await frage(this._w, `<h2>${esc(e.name)} löschen?</h2><p>Auch der Link wird ungültig. Im Verlauf alter Einsätze bleibt der Name stehen.</p><div class="reihe"><button data-w="">Abbrechen</button><button class="rot" data-w="1">Löschen</button></div>`)) return false; return !!await this.tu("eafuest/einheit", { aktion: "loeschen", einheit: e.id }, "Einheit gelöscht"); }
+      if (x.test) { const r = await this.tu("eafuest/testmeldung", { einheit: e.id }); if (r) this.toast(`Testmeldung an ${r.geraet} gesendet`); return false; }
       const werte = { name: w("name").value.trim(), art: w("art").value };
-      const r = await this.tu("eafuest/einheit", e ? { aktion: "aendern", einheit: e.id, ...werte } : { aktion: "anlegen", ...werte }, e ? "Gespeichert" : "Einheit angelegt");
+      const r = await this.tu("eafuest/einheit", e ? { aktion: "aendern", einheit: e.id, ...(quelle.d.geraete ? { geraet: w("geraet").value } : {}), ...werte } : { aktion: "anlegen", ...werte }, e ? "Gespeichert" : "Einheit angelegt");
       if (r && !e && werte.art === "extern") setTimeout(() => { const n = quelle.d.einheiten.find((y) => y.id === r.id); if (n) this.zugang(n); }, 300);
       return !!r;
     });
@@ -367,6 +399,8 @@ class Einheiten extends Basis {
   }
 }
 
+/*<LEITSTELLE*/
+/*TABLET>*/
 /* ------------------------------------------------------------- Fahrzeug-Tablet */
 class Einsaetze extends Basis {
   stil() { return `.mitte { max-width: 900px; margin: 0 auto; } .wer { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; color: var(--eaf-leise); } .wer select { flex: 1; font-weight: 600; } .weg { background: var(--rot); color: #fff; border-radius: 12px; padding: 8px 14px; margin: 0 0 10px; }`; }
@@ -399,26 +433,33 @@ class Einsaetze extends Basis {
         try { await quelle.ruf("eafuest/melden", { ...x, einheit: k }); } catch (e) { if (e && (e.code === "fehler" || e.code === "invalid_format")) e.endgueltig = true; throw e instanceof Error ? e : Object.assign(new Error(e.message || "Fehler"), e); }
       } });
     }
-    const namen = (e) => e.zuweisungen.filter((z) => z.e !== u.id && z.status !== FERTIG).map((z) => einheit(d, z).name).sort();
+    const namen = (e) => e.zuweisungen.filter((z) => z.e !== u.id && z.status !== FERTIG && !nein(z)).map((z) => einheit(d, z).name).sort();
     this._l.daten({
       einheit: { name: u.name, status: u.status, status_zeit: u.status_zeit, sprechwunsch: u.sprechwunsch }, rueckmeldungen: d.rueckmeldungen,
       einsaetze: [...d.einsaetze.values()].map((e) => ({ e, z: e.zuweisungen.find((z) => z.e === u.id) })).filter((x) => x.z && !(x.z.status === FERTIG && Date.now() - Date.parse(x.z.ende) > 43200000))
-        .sort((a, b) => (a.z.status === FERTIG) - (b.z.status === FERTIG) || a.z.seit.localeCompare(b.z.seit) || a.e.zeit.localeCompare(b.e.zeit))
-        .map(({ e, z }) => ({ id: e.id, nummer: e.nummer, stichwort: e.stichwort, beschreibung: e.beschreibung, adresse: e.adresse, objekt: e.objekt, zeit: e.zeit, status: z.status, weitere: namen(e),
+        .sort((a, b) => (a.z.status === FERTIG) - (b.z.status === FERTIG) || nein(a.z) - nein(b.z) || a.z.seit.localeCompare(b.z.seit) || a.e.zeit.localeCompare(b.e.zeit))
+        .map(({ e, z }) => ({ id: e.id, nummer: e.nummer, stichwort: e.stichwort, beschreibung: e.beschreibung, adresse: e.adresse, objekt: e.objekt, zeit: e.zeit, status: z.status, antwort: z.antwort === null ? null : (z.antwort || { art: "ja" }).art, weitere: namen(e),
           text: [e.alarmtext, e.zusatz, e.lagemeldungen].filter((t) => t && t !== e.stichwort).join("\n"),
-          verlauf: e.verlauf.filter((v) => v.art === "hinweis" || (v.art === "rueckmeldung" || v.art === "status") && v.e === u.id || v.art === "rueckmeldung").map((v) => (v.e && v.e !== u.id ? { ...v, text: `${einheit(d, v).name}: ${v.text}` } : v)) })),
+          verlauf: e.verlauf.filter((v) => v.art === "hinweis" || ["rueckmeldung", "status", "antwort"].includes(v.art) && v.e === u.id || v.art === "rueckmeldung").map((v) => (v.e && v.e !== u.id ? { ...v, text: `${einheit(d, v).name}: ${v.text}` } : v)) })),
     });
   }
 }
 
+/*<TABLET*/
 const zeigen = (type, name, description) => (window.customCards = window.customCards || []).push({ type, name, description });
+/*LEITSTELLE>*/
 if (!customElements.get("eafuest-dispo-card")) {
   customElements.define("eafuest-dispo-card", Dispo);
   customElements.define("eafuest-einheiten-card", Einheiten);
-  customElements.define("eafuest-einsaetze-card", Einsaetze);
   zeigen("eafuest-dispo-card", "EAFüSt Disposition", "Neue Einsätze ansehen und Einheiten zuweisen");
   zeigen("eafuest-einheiten-card", "EAFüSt Einheiten und Zugänge", "Einheiten, Links, Passwörter und Rückmeldungen");
+}
+/*<LEITSTELLE*/
+/*TABLET>*/
+if (!customElements.get("eafuest-einsaetze-card")) {
+  customElements.define("eafuest-einsaetze-card", Einsaetze);
   zeigen("eafuest-einsaetze-card", "EAFüSt Einsätze (Tablet)", "Zugewiesene Einsätze mit Status und Rückmeldung");
 }
+/*<TABLET*/
 console.info(`%c eafuest-karten ${VERSION} `, "background:#1565c0;color:#fff");
 })();

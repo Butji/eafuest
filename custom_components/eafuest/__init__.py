@@ -5,6 +5,7 @@ from __future__ import annotations
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.start import async_at_started
 
 from . import extern_seite, ws
 from .const import CONF_SERVER, DOMAIN
@@ -33,6 +34,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: EafuestEintrag) -> bool:
         zentrale.nachlesen = postfach.abrufen
         zentrale.postfach_ende = postfach.beenden
         postfach.starten()
+    # Die Geräte der Companion-App melden sich erst an, wenn HA ganz gestartet ist.
+    entry.async_on_unload(async_at_started(hass, zentrale.bereit))
     entry.async_on_unload(entry.add_update_listener(_neu_laden))
     return True
 

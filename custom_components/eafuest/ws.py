@@ -92,6 +92,7 @@ def _abonnieren(hass: HomeAssistant, verbindung: ActiveConnection, msg: dict[str
         vol.Optional("text"): vol.Any(None, _TEXT),
         vol.Optional("zeit"): vol.Any(None, str),
         vol.Optional("kennung"): vol.Any(None, _ID),
+        vol.Optional("antwort"): vol.Any(None, vol.In(["ja", "nein"])),
     }
 )
 async def _melden(
@@ -104,7 +105,7 @@ async def _melden(
     z.melden(
         msg["einheit"],
         _wer(verbindung),
-        **{k: msg.get(k) for k in ("einsatz", "status", "text", "zeit", "kennung")},
+        **{k: msg.get(k) for k in ("einsatz", "status", "text", "zeit", "kennung", "antwort")},
         fertig=msg["fertig"],
     )
 
@@ -162,6 +163,23 @@ async def _notiz(hass: HomeAssistant, z: Zentrale, verbindung: ActiveConnection,
     z.notiz(msg["einsatz"], msg["text"], msg["an_einheiten"], _wer(verbindung))
 
 
+@_befehl(
+    {vol.Required("type"): "eafuest/erinnern", vol.Required("einsatz"): _ID, vol.Required("einheit"): _ID},
+    dispo=True,
+)
+async def _erinnern(
+    hass: HomeAssistant, z: Zentrale, verbindung: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    z.erinnern(msg["einsatz"], msg["einheit"])
+
+
+@_befehl({vol.Required("type"): "eafuest/testmeldung", vol.Required("einheit"): _ID}, dispo=True)
+async def _testmeldung(
+    hass: HomeAssistant, z: Zentrale, verbindung: ActiveConnection, msg: dict[str, Any]
+) -> Any:
+    return {"geraet": await z.testmeldung(msg["einheit"])}
+
+
 @_befehl({vol.Required("type"): "eafuest/quittieren", vol.Required("einheit"): _ID}, dispo=True)
 async def _quittieren(
     hass: HomeAssistant, z: Zentrale, verbindung: ActiveConnection, msg: dict[str, Any]
@@ -176,6 +194,7 @@ async def _quittieren(
         vol.Optional("einheit"): _ID,
         vol.Optional("name"): _TEXT,
         vol.Optional("art"): str,
+        vol.Optional("geraet"): _TEXT,
     },
     dispo=True,
 )
@@ -187,7 +206,7 @@ async def _einheit(
     if "einheit" not in msg:
         raise HomeAssistantError("Einheit fehlt")
     if msg["aktion"] == "aendern":
-        z.einheit_aendern(msg["einheit"], msg.get("name"), msg.get("art"))
+        z.einheit_aendern(msg["einheit"], msg.get("name"), msg.get("art"), msg.get("geraet"))
     else:
         z.einheit_loeschen(msg["einheit"])
     return None
@@ -286,7 +305,7 @@ async def _nachlesen(
 def anmelden(hass: HomeAssistant) -> None:
     """Alle Befehle einmalig anmelden."""
     for befehl in (
-        _abonnieren, _melden, _zuweisen, _einsatz, _notiz, _quittieren, _einheit, _zugang,
+        _abonnieren, _melden, _zuweisen, _einsatz, _notiz, _quittieren, _erinnern, _testmeldung, _einheit, _zugang,
         _rueckmeldungen, _archiv, _pdf, _nachlesen,
     ):  # fmt: skip
         websocket_api.async_register_command(hass, befehl)

@@ -4,6 +4,7 @@ const EAF = (() => {
   const STATUS = { 1: "Frei über Funk", 2: "Frei auf Wache", 3: "Einsatz übernommen", 4: "Am Einsatzort", 5: "Sprechwunsch", 6: "Nicht einsatzbereit", 0: "Dringender Sprechwunsch" };
   const KURZ = { 1: "Frei Funk", 2: "Frei Wache", 3: "Anfahrt", 4: "Vor Ort", 5: "Sprech\u00adwunsch", 6: "Nicht bereit", 0: "Dringend" };
   const FERTIG = 9;
+  const GRUENDE = ["Im anderen Einsatz gebunden", "Keine Besatzung", "Gerät oder Material fehlt"];
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const zwei = (n) => String(n).padStart(2, "0");
   const uhr = (t) => { const d = new Date(t); return `${zwei(d.getHours())}:${zwei(d.getMinutes())}`; };
@@ -15,6 +16,7 @@ const EAF = (() => {
   const merken = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ohne Speicher weiter */ } };
   const marke = (s, klein) => `<b class="marke s${s === FERTIG ? "f" : s ?? "n"}${klein ? " klein" : ""}">${s === FERTIG ? "✓" : s ?? "–"}</b>`;
 
+  /*LISTE>*/
   // Meldungen gehen erst in den Ausgang und werden bei Funkloch später nachgesendet.
   class Ausgang {
     constructor(schluessel, senden, neu) {
@@ -46,6 +48,10 @@ const EAF = (() => {
       const d = structuredClone(daten);
       for (const x of this.liste) {
         const e = d.einsaetze.find((y) => y.id === x.einsatz);
+        if (e && x.antwort) {
+          e.antwort = x.antwort;
+          if (x.antwort === "nein") { e.status = null; e.verlauf.push({ t: x.zeit, art: "antwort", antwort: "nein", text: x.text, offen: true }); continue; }
+        } else if (e && (x.text || x.status != null)) e.antwort = e.antwort === "nein" && x.status == null ? "nein" : "ja";
         if (x.status != null) {
           if (x.status === 5 || x.status === 0) d.einheit.sprechwunsch = { status: x.status, zeit: x.zeit };
           else { d.einheit.status = x.status; d.einheit.status_zeit = x.zeit; d.einheit.sprechwunsch = null; }
@@ -62,6 +68,7 @@ const EAF = (() => {
     }
   }
 
+  /*<LISTE*/
   // Tippen neben das Fenster schließt es, Tippen auf den Rand im Fenster nicht.
   const daneben = (ev, d) => { if (ev.target !== d) return false; const r = d.getBoundingClientRect(); return ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom; };
 
@@ -80,14 +87,17 @@ const EAF = (() => {
     });
   }
 
+  /*LISTE>*/
   const zeile = (v) => {
-    const text = v.art === "status" ? `Status ${v.status} · ${STATUS[v.status]}${v.fertig ? " · Einsatz beendet" : ""}` : v.text;
+    const text = v.art === "antwort" ? (v.antwort === "nein" ? `Nicht möglich${v.text ? `: ${v.text}` : ""}` : "Verstanden") : v.art === "status" ? `Status ${v.status} · ${STATUS[v.status]}${v.fertig ? " · Einsatz beendet" : ""}` : v.text;
     return `<li class="${v.art === "hinweis" ? "hinweis" : ""}"><b>${wann(v.t)}</b><span>${v.art === "hinweis" ? "<i>EAFüSt:</i> " : ""}${esc(text)}${v.offen ? ' <em>wird übertragen</em>' : ""}</span></li>`;
   };
 
   class Liste {
     // o: { wurzel, schluessel, senden(x), oben }
     constructor(o) {
+      // Ohne Benachrichtigung aufs Gerät (externe Seite) erinnert die offene Seite selbst.
+      if (o.erinnern) this.ruf = setInterval(() => { if (this.d && this.ausgang.auf(this.d).einsaetze.some((e) => this.wartet(e))) signal(2); }, 30000);
       this.o = o; this.w = o.wurzel; this.entwurf = {}; this.auf = new Set(); this.gesehen = new Set(lesen(o.schluessel + "-gesehen", []));
       this.ausgang = new Ausgang(o.schluessel + "-ausgang", o.senden, (f) => { if (f) this.hinweis(f, true); this.zeichnen(); });
       this.w.classList.add("eaf");
@@ -101,7 +111,20 @@ const EAF = (() => {
         this.ausgang.dazu({ einsatz: e, text: t }); this.hinweis("Rückmeldung: " + t);
       });
     }
-    ende() { this.ausgang.ende(); }
+    ende() { this.ausgang.ende(); clearInterval(this.ruf); }
+    wartet(e) { return !e.antwort && e.status == null; }
+    async antworten(e, a) {
+      const x = { einsatz: e.id, antwort: "ja" };
+      if (a === "drei") x.status = 3;
+      if (a === "nein") {
+        const w = await frage(this.w, `<h2>Einsatz nicht möglich?</h2><p class="leise">${esc(e.stichwort)}<br>${esc(e.adresse)}</p><div class="stapel">${GRUENDE.map((g) => `<button data-w="${g}">${g}</button>`).join("")}<button class="rot" data-w="-">Ohne Grund ablehnen</button><button data-w="">Zurück</button></div>`);
+        if (!w) return;
+        x.antwort = "nein"; if (w !== "-") x.text = w;
+      }
+      this.gesehen.add(e.id); merken(this.o.schluessel + "-gesehen", [...this.gesehen]);
+      if (a !== "nein") this.auf.add(e.id);
+      this.ausgang.dazu(x); this.hinweis(a === "nein" ? "Als nicht möglich gemeldet" : a === "drei" ? "Verstanden, Status 3" : "Verstanden");
+    }
     hinweis(text, rot) {
       const t = this.w.querySelector(".eaf-toast"); t.textContent = text; t.classList.toggle("rot", !!rot); t.hidden = false;
       clearTimeout(this.tt); this.tt = setTimeout(() => { t.hidden = true; }, rot ? 8000 : 3000);
@@ -133,7 +156,8 @@ const EAF = (() => {
       if (b.dataset.auf !== undefined && e) {
         if (this.auf.has(e.id)) this.auf.delete(e.id); else this.auf.add(e.id);
         this.gesehen.add(e.id); merken(this.o.schluessel + "-gesehen", [...this.gesehen]); this.zeichnen();
-      } else if (b.dataset.s !== undefined) this.status(Number(b.dataset.s), e);
+      } else if (b.dataset.antwort !== undefined && e) this.antworten(e, b.dataset.antwort);
+      else if (b.dataset.s !== undefined) this.status(Number(b.dataset.s), e);
       else if (b.dataset.r !== undefined && e) { const t = this.d.rueckmeldungen[Number(b.dataset.r)]; this.ausgang.dazu({ einsatz: e.id, text: t }); this.hinweis("Rückmeldung: " + t); }
       else if (b.dataset.einheitstatus !== undefined) this.einheitStatus();
     }
@@ -145,14 +169,15 @@ const EAF = (() => {
       return `<div class="tasten">${welche.map((s) => `<button class="taste s${s}${an === s ? " an" : ""}" ${attr}="${s}" aria-label="Status ${s} ${STATUS[s]}"><b>${s}</b><small>${KURZ[s]}</small></button>`).join("")}</div>`;
     }
     einsatz(e, rueck) {
-      const auf = this.auf.has(e.id), neu = !this.gesehen.has(e.id) && e.status == null, f = e.status === FERTIG;
+      const auf = this.auf.has(e.id), f = e.status === FERTIG, wartet = this.wartet(e), nein = e.antwort === "nein" && !f, neu = wartet || (!nein && !this.gesehen.has(e.id) && e.status == null);
       const letzte = [...e.verlauf].reverse().find((v) => v.art !== "status");
-      return `<button class="kopf" data-auf aria-expanded="${auf}">${marke(e.status)}<span class="was"><strong>${neu ? '<i class="neumarke">NEU</i> ' : ""}${esc(e.stichwort)}</strong><span>${esc(e.adresse || "Keine Adresse")}</span>${!auf && letzte ? `<small>${letzte.art === "hinweis" ? "EAFüSt: " : ""}${esc(letzte.text)}</small>` : ""}</span><span class="zeit">${wann(e.zeit)}</span></button>`
+      const antwort = wartet ? `<div class="antwort"><b>Bitte antworten</b><div class="reihe"><button class="gruen" data-antwort="ja">Verstanden</button><button class="s3" data-antwort="drei">Verstanden, Status 3</button><button class="rot" data-antwort="nein">Nicht möglich</button></div></div>` : nein ? `<div class="antwort leise">Als nicht möglich gemeldet. <button data-antwort="ja">Doch übernehmen</button></div>` : "";
+      return `<button class="kopf" data-auf aria-expanded="${auf}">${nein ? '<b class="marke s6">✗</b>' : marke(e.status)}<span class="was"><strong>${neu ? '<i class="neumarke">NEU</i> ' : ""}${esc(e.stichwort)}</strong><span>${esc(e.adresse || "Keine Adresse")}</span>${!auf && letzte ? `<small>${letzte.art === "hinweis" ? "EAFüSt: " : ""}${esc(letzte.text)}</small>` : ""}</span><span class="zeit">${wann(e.zeit)}</span></button>${antwort}`
         + (!auf ? "" : `<div class="rumpf">
           ${e.text ? `<p class="text">${esc(e.text)}</p>` : ""}
           <dl>${[["Art", e.beschreibung], ["Objekt", e.objekt], ["Nummer", e.nummer], ["Weitere Kräfte", (e.weitere || []).join(", ")]].filter((x) => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
           ${e.adresse ? `<a class="navi" href="${esc(navi(e.adresse))}" target="_blank" rel="noopener noreferrer">Navigation starten</a>` : ""}
-          ${f ? '<p class="leise">Dieser Einsatz ist beendet.</p>' : `<h3>Status</h3>${this.tasten([3, 4, 1, 2, 5, 6, 0], e.status)}
+          ${f ? '<p class="leise">Dieser Einsatz ist beendet.</p>' : wartet || nein ? "" : `<h3>Status</h3>${this.tasten([3, 4, 1, 2, 5, 6, 0], e.status)}
           <h3>Rückmeldung</h3><form class="frei"><input data-frei="${esc(e.id)}" maxlength="1000" placeholder="Eigene Rückmeldung" aria-label="Eigene Rückmeldung" autocomplete="off"><button class="blau">Senden</button></form>
           <div class="rueck">${rueck.map((r, i) => `<button data-r="${i}">${esc(r)}</button>`).join("")}</div>`}
           ${e.verlauf.length ? `<h3>Verlauf</h3><ul class="verlauf">${[...e.verlauf].sort((a, b) => Date.parse(b.t) - Date.parse(a.t)).map(zeile).join("")}</ul>` : ""}
@@ -160,7 +185,9 @@ const EAF = (() => {
     }
     zeichnen() {
       if (!this.d) return;
-      const d = this.ausgang.auf(this.d), h = d.einheit, sw = h.sprechwunsch, offen = d.einsaetze.filter((e) => e.status !== FERTIG), fertig = d.einsaetze.filter((e) => e.status === FERTIG);
+      const d = this.ausgang.auf(this.d);
+      d.einsaetze = [...d.einsaetze].sort((a, b) => this.wartet(b) - this.wartet(a)); // Unbeantwortetes nach oben
+      const h = d.einheit, sw = h.sprechwunsch, offen = d.einsaetze.filter((e) => e.status !== FERTIG), fertig = d.einsaetze.filter((e) => e.status === FERTIG);
       const oben = `${this.o.oben ? this.o.oben(d) : ""}<div class="meins"><button class="einheit" data-einheitstatus>${marke(h.status)}<span><strong>${esc(h.name)}</strong><span>${STATUS[h.status] || ""}</span></span><span class="aendern">Status ändern</span></button>${sw ? `<p class="wunsch${sw.status === 0 ? " dringend" : ""}">${STATUS[sw.status]} gemeldet ${wann(sw.zeit)}</p>` : ""}</div>`;
       const o = this.w.querySelector(".oben"); if (this.oh !== oben) { this.oh = oben; o.innerHTML = oben; }
       const l = this.w.querySelector(".liste"), soll = [...offen, ...fertig];
@@ -175,7 +202,7 @@ const EAF = (() => {
         const html = this.einsatz(e, d.rueckmeldungen);
         if (x._html !== html) {
           const feld = x.querySelector("[data-frei]"), aktiv = feld && feld.matches(":focus"), stelle = aktiv ? feld.selectionStart : 0;
-          x._html = html; x.className = "einsatz" + (e.status === FERTIG ? " fertig" : ""); x.innerHTML = html;
+          x._html = html; x.className = "einsatz" + (e.status === FERTIG || e.antwort === "nein" ? " fertig" : "") + (this.wartet(e) ? " wartet" : ""); x.innerHTML = html;
           const neu = x.querySelector("[data-frei]");
           if (neu) { neu.value = this.entwurf[e.id] || ""; if (aktiv) { neu.focus(); neu.setSelectionRange(stelle, stelle); } }
         }
@@ -184,6 +211,7 @@ const EAF = (() => {
     }
   }
 
+  /*<LISTE*/
   // Kurzer Ton; Browser erlauben ihn erst nach dem ersten Antippen der Seite.
   let ton;
   function signal(n = 1) {
@@ -197,7 +225,7 @@ const EAF = (() => {
       }
     } catch (e) { /* ohne Ton weiter */ }
   }
-  return { STATUS, KURZ, FERTIG, esc, uhr, wann, id, navi, lesen, merken, marke, frage, daneben, Liste, signal };
+  return { STATUS, KURZ, FERTIG, esc, uhr, wann, id, navi, lesen, merken, marke, frage, daneben, signal, /*LISTE>*/ Liste, /*<LISTE*/ };
 })();
 // Externe Seite der EAFüSt. Läuft ohne Home-Assistant-Anmeldung.
 (() => {
@@ -224,7 +252,7 @@ const EAF = (() => {
     if (!d.unveraendert) {
       summe = d.summe;
       liste = liste || new EAF.Liste({
-        wurzel: $("einsaetze"), schluessel: "eaf-" + link.slice(0, 8), oben,
+        wurzel: $("einsaetze"), schluessel: "eaf-" + link.slice(0, 8), oben, erinnern: true,
         senden: async (x) => { try { uebernehmen(await ruf("melden", x)); } catch (e) { if (e.anmelden) anmeldung("Bitte neu anmelden, deine Meldung wird danach übertragen."); if (e.ungueltig) ungueltig(e.message); throw e; } },
       });
       liste.daten(d); document.title = `${d.einheit.name} · EAFüSt`;

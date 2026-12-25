@@ -23,7 +23,7 @@
     if (!d.unveraendert) {
       summe = d.summe;
       liste = liste || new EAF.Liste({
-        wurzel: $("einsaetze"), schluessel: "eaf-" + link.slice(0, 8), oben,
+        wurzel: $("einsaetze"), schluessel: "eaf-" + link.slice(0, 8), oben, erinnern: true,
         senden: async (x) => { try { uebernehmen(await ruf("melden", x)); } catch (e) { if (e.anmelden) anmeldung("Bitte neu anmelden, deine Meldung wird danach übertragen."); if (e.ungueltig) ungueltig(e.message); throw e; } },
       });
       liste.daten(d); document.title = `${d.einheit.name} · EAFüSt`;

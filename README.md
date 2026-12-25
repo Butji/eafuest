@@ -5,6 +5,7 @@ Integration für Home Assistant: verteilt nicht zeitkritische Einsätze (Keller 
 - **Eingang:** liest Alamos-FE2-Protokolle (PDF) aus einem IMAP-Postfach. Das Postfach wird nur lesend geöffnet, Mails bleiben ungelesen, andere Mails werden nicht geladen. Zusätzlich PDF von Hand einlesen oder Einsatz selbst anlegen.
 - **Disposition:** neue Einsätze ansehen, einer oder mehreren Einheiten zuweisen, Status und Rückmeldungen verfolgen.
 - **Tablets:** zugewiesene Einsätze mit Navigation, Status 1–6 und 0, vordefinierten und eigenen Rückmeldungen. Im Funkloch werden Meldungen gespeichert und später nachgesendet.
+- **Antwortpflicht:** Bei jeder Zuweisung kommt eine kritische Meldung mit Ansage aufs Tablet (Companion-App, Android). Sie wird jede Minute wiederholt, höchstens zehnmal, bis jemand „Verstanden“, „Status 3“ oder „Nicht möglich“ antwortet. Antworten, Absagen und ausbleibende Antworten stehen im Dashboard der EAFüSt.
 - **Externe Kräfte:** eigene Seite je Einheit mit Link und Passwort, ohne HA-Konto.
 
 ## Installation
@@ -13,7 +14,7 @@ Integration für Home Assistant: verteilt nicht zeitkritische Einsätze (Keller 
 2. Home Assistant neu starten.
 3. **Einstellungen › Geräte & Dienste › Integration hinzufügen › EAFüSt**. Ohne Server startet sie ohne Mailabruf, das Postfach lässt sich über „Neu konfigurieren“ nachtragen.
 4. Unter „Konfigurieren“ festlegen, wer disponieren darf, und die öffentliche Adresse für die externen Links eintragen.
-5. `karten/eafuest-karten.js` als Dashboard-Ressource (JavaScript-Modul) einbinden.
+5. `karten/eafuest-leitstelle.js` und `karten/eafuest-tablet.js` als Dashboard-Ressourcen (JavaScript-Modul) einbinden.
 
 | Karte | Zweck |
 |---|---|
@@ -35,7 +36,9 @@ Alle Karten für Ansichten vom Typ „Panel“.
 
 `sensor.eafust_neue_einsatze`, `sensor.eafust_laufende_einsatze`, `binary_sensor.eafust_postfach`
 
-Ereignisse für Automationen: `eafuest_neuer_einsatz`, `eafuest_zugewiesen` (mit `einheit`), `eafuest_status`, `eafuest_rueckmeldung`.
+Ereignisse für Automationen: `eafuest_neuer_einsatz`, `eafuest_zugewiesen` (mit `einheit`), `eafuest_antwort`, `eafuest_status`, `eafuest_rueckmeldung`.
+
+Das Tablet einer Einheit wird am Funkrufnamen erkannt („Naila 23/1“ → `notify.mobile_app_…_23_1`) und lässt sich in der Karte „Einheiten“ ändern. Dort gibt es auch eine Testmeldung.
 
 ## Entwicklung
 

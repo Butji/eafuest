@@ -25,6 +25,7 @@ from .const import (
     CONF_DISPONENTEN,
     CONF_ORGANISATION,
     DOMAIN,
+    EREIGNIS_ANTWORT,
     EREIGNIS_NEU,
     EREIGNIS_RUECKMELDUNG,
     EREIGNIS_STATUS,
@@ -37,6 +38,7 @@ from .const import (
     STATUS_TEXT,
 )
 from .datenschutz import ohne_melder
+from .melder import Melder
 from .protokoll import Protokoll, lies_protokoll, ort_aus
 
 _LOGGER = logging.getLogger(__name__)
@@ -98,6 +100,7 @@ class Zentrale:
         self.postfach: dict[str, Any] = {"aktiv": False, "ok": None, "geprueft": None, "fehler": None}
         self.nachlesen: Callable[[int], Awaitable[dict[str, int]]] | None = None
         self.postfach_ende: Callable[[], Awaitable[None]] | None = None
+        self.melder = Melder(hass, self)
         self._hoerer: dict[Callable[[dict[str, Any]], None], bool] = {}
         self._scrypt = asyncio.Semaphore(2)
 
@@ -114,10 +117,22 @@ class Zentrale:
                 "geloescht": [],
                 "postfach": {},
             }
+        for e in daten["einsaetze"].values():
+            for z in e["zuweisungen"]:
+                # Vor Version 0.2 gab es keine Antwort. Dafür soll jetzt kein Tablet Alarm geben.
+                z.setdefault("antwort", {"art": "ja", "zeit": z["seit"], "von": "vor dem Update"})
         self.daten = daten
+
+    @callback
+    def bereit(self, _hass: HomeAssistant) -> None:
+        """HA ist gestartet: Meldungen einschalten und Geräte an die Karten geben."""
+        self.melder.starten()
+        self._sende("geraete", geraete=self.melder.geraete())
+        self._sende("einheiten")
 
     async def beenden(self) -> None:
         """Postfach schließen, sofort schreiben, Karten zum Neuverbinden auffordern."""
+        self.melder.beenden()
         if self.postfach_ende:
             await self.postfach_ende()
         await self._speicher.async_save(self.daten)
@@ -149,6 +164,8 @@ class Zentrale:
     @callback
     def _sende(self, art: str, **mehr: Any) -> None:
         for wer, dispo in list(self._hoerer.items()):
+            if art == "geraete" and not dispo:
+                continue
             if art == "einheiten":
                 wer({"art": art, "einheiten": self.einheiten(dispo)})
             else:
@@ -175,6 +192,7 @@ class Zentrale:
         aus = []
         for e in self.daten["einheiten"]:
             rein = {k: v for k, v in e.items() if k != "zugang"}
+            rein["meldet_an"] = self.melder.ziel(e)
             if dispo and (z := e.get("zugang")):
                 rein["zugang"] = {k: z.get(k) for k in ("token", "aktiv", "bis", "angelegt", "zuletzt")}
             aus.append(rein)
@@ -193,6 +211,7 @@ class Zentrale:
             ],
             "rueckmeldungen": self.daten["rueckmeldungen"],
             "postfach": self.postfach,
+            "geraete": self.melder.geraete() if dispo else [],
         }
 
     def archiv(self) -> list[dict[str, Any]]:
@@ -208,14 +227,25 @@ class Zentrale:
         """Bearbeitungsstand aus den Zuweisungen."""
         if einsatz["erledigt"]:
             return "erledigt"
-        if not einsatz["zuweisungen"]:
+        # Wer abgelehnt hat, zählt nicht: Der Einsatz muss neu verteilt werden.
+        stufen = {z["status"] for z in einsatz["zuweisungen"] if not Zentrale.abgelehnt(z)}
+        if not stufen:
             return "neu"
-        stufen = {z["status"] for z in einsatz["zuweisungen"]}
         if 4 in stufen:
             return "vor_ort"
         if 3 in stufen:
             return "anfahrt"
         return "zugewiesen"
+
+    @staticmethod
+    def abgelehnt(z: dict[str, Any]) -> bool:
+        """Einheit kann den Einsatz nicht übernehmen."""
+        return bool(z.get("antwort")) and z["antwort"]["art"] == "nein"
+
+    @staticmethod
+    def wartet(z: dict[str, Any]) -> bool:
+        """Einheit hat noch nicht geantwortet."""
+        return not z.get("antwort") and z["status"] is None
 
     def zeige(self, einsatz: dict[str, Any]) -> dict[str, Any]:
         """Einsatz für die Karten in HA."""
@@ -224,6 +254,30 @@ class Zentrale:
             "stand": self.stand(einsatz),
             "text_automatisch": self._text_extern(einsatz, eigener=False),
         }
+
+    @callback
+    def hinweis_senden(self, text: str) -> None:
+        """Kurzer Hinweis in den Karten der EAFüSt."""
+        self._sende("hinweis", text=text)
+
+    @callback
+    def meldung_vermerken(self, e: dict[str, Any], z: dict[str, Any], meldung: dict[str, Any]) -> None:
+        """Festhalten, wann das Tablet zuletzt gerufen wurde."""
+        z["meldung"] = meldung
+        self._einsatz_neu(e)
+
+    @callback
+    def erinnern(self, einsatz: str, einheit_id: str) -> None:
+        """Noch einmal um Antwort bitten, auch nach der letzten Wiederholung."""
+        e = self._einsatz(einsatz)
+        z = next((z for z in e["zuweisungen"] if z["e"] == einheit_id), None)
+        if z is None or not self.wartet(z):
+            raise Fehler("Diese Einheit hat schon geantwortet")
+        if self.melder.ziel(self._einheit(einheit_id)) is None:
+            raise Fehler("Für diese Einheit ist kein Gerät hinterlegt")
+        z["meldung"] = None
+        self._einsatz_neu(e)
+        self.melder.anstossen()
 
     @callback
     def postfach_melden(self, **stand: Any) -> None:
@@ -372,18 +426,32 @@ class Zentrale:
         """Genau diese Einheiten sollen dem Einsatz zugewiesen sein."""
         e = self._einsatz(kennung)
         soll = [self._einheit(k)["id"] for k in dict.fromkeys(einheiten)]
-        ist = [z["e"] for z in e["zuweisungen"]]
+        # Wer abgelehnt hat und wieder gewählt wird, wird neu gefragt.
+        ist = [z["e"] for z in e["zuweisungen"] if not (self.abgelehnt(z) and z["e"] in soll)]
         dazu = [k for k in soll if k not in ist]
         weg = [k for k in ist if k not in soll]
         if not dazu and not weg:
             return
-        e["zuweisungen"] = [z for z in e["zuweisungen"] if z["e"] in soll]
+        for z in e["zuweisungen"]:
+            if z["e"] in weg and z["status"] != FERTIG and not self.abgelehnt(z):
+                self.melder.weg(e, z, zurueckgezogen=True)
+        e["zuweisungen"] = [z for z in e["zuweisungen"] if z["e"] in soll and z["e"] not in dazu]
         for k in weg:
             self._verlauf(e, "abgezogen", von, e=k)
         for k in dazu:
             t = jetzt()
             e["zuweisungen"].append(
-                {"e": k, "seit": t, "zeit": t, "status": None, "t3": None, "t4": None, "ende": None}
+                {
+                    "e": k,
+                    "seit": t,
+                    "zeit": t,
+                    "status": None,
+                    "t3": None,
+                    "t4": None,
+                    "ende": None,
+                    "antwort": None,
+                    "meldung": None,
+                }
             )
             self._verlauf(e, "zugewiesen", von, e=k)
         if dazu and e["erledigt"]:
@@ -401,10 +469,13 @@ class Zentrale:
                     **{f: e[f] for f in ("id", "nummer", "stichwort", "adresse", "alarmtext")},
                 },
             )
+        if dazu:
+            self.melder.anstossen()
 
     def _abschluss_pruefen(self, e: dict[str, Any], von: str) -> None:
         """Haben alle Einheiten beendet, ist der Einsatz erledigt."""
-        if not e["erledigt"] and e["zuweisungen"] and all(z["status"] == FERTIG for z in e["zuweisungen"]):
+        aktiv = [z for z in e["zuweisungen"] if not self.abgelehnt(z)]
+        if not e["erledigt"] and aktiv and all(z["status"] == FERTIG for z in aktiv):
             e["erledigt"] = jetzt()
             self._verlauf(e, "erledigt", von)
 
@@ -416,10 +487,15 @@ class Zentrale:
             return
         e["erledigt"] = jetzt() if fertig else None
         for z in e["zuweisungen"]:
+            if self.abgelehnt(z):
+                continue
+            if fertig and self.wartet(z):
+                self.melder.weg(e, z)
             if fertig and z["status"] != FERTIG:
                 z.update(status=FERTIG, zeit=e["erledigt"], ende=e["erledigt"])
             elif not fertig and z["status"] == FERTIG:
                 z.update(status=None, zeit=jetzt(), ende=None)
+                z["antwort"] = z.get("antwort") or {"art": "ja", "zeit": jetzt(), "von": von}
         self._verlauf(e, "erledigt" if fertig else "geoeffnet", von)
         self._einsatz_neu(e)
 
@@ -427,6 +503,9 @@ class Zentrale:
     def loeschen(self, kennung: str) -> None:
         """Einsatz endgültig entfernen."""
         e = self._einsatz(kennung)
+        for z in e["zuweisungen"]:
+            if self.wartet(z) and not e["erledigt"]:
+                self.melder.weg(e, z)
         del self.daten["einsaetze"][kennung]
         if e["nummer"]:
             self.daten["geloescht"] = [*self.daten["geloescht"], e["nummer"]][-1000:]
@@ -477,9 +556,10 @@ class Zentrale:
         text: str | None = None,
         zeit: str | None = None,
         kennung: str | None = None,
+        antwort: str | None = None,
         nur_zugewiesen: bool = False,
     ) -> None:
-        """Status oder Rückmeldung einer Einheit."""
+        """Antwort, Status oder Rückmeldung einer Einheit."""
         einheit = self._einheit(einheit_id)
         e = self._einsatz(einsatz) if einsatz else None
         z = next((z for z in e["zuweisungen"] if z["e"] == einheit_id), None) if e else None
@@ -490,8 +570,10 @@ class Zentrale:
                 else "Diese Einheit ist dem Einsatz nicht zugewiesen"
             )
         rein = _kurz(text, 1000)
-        if status is None and not rein:
+        if status is None and not rein and antwort is None:
             raise Fehler("Status oder Text fehlt")
+        if antwort is not None and (antwort not in ("ja", "nein") or e is None):
+            raise Fehler("Diese Antwort gibt es nicht")
         if status is not None and status not in STATUS_TEXT:
             raise Fehler("Diesen Status gibt es nicht")
         if status in (3, 4) and e is None:
@@ -501,6 +583,14 @@ class Zentrale:
         if self._schon_da(kennung):
             return
         wann = self._zeit(zeit)
+        if e and z:
+            # Wer Status oder Rückmeldung gibt, hat den Einsatz zur Kenntnis genommen.
+            if antwort is None and (self.wartet(z) or (self.abgelehnt(z) and status in (3, 4))):
+                antwort = "ja"
+            if antwort:
+                self._antwort(einheit, e, z, antwort, rein if antwort == "nein" else "", wann, von)
+                if antwort == "nein":
+                    rein, status = "", None
         if status is not None:
             self._status(einheit, status, wann, e, z, fertig, von)
         if rein and e:
@@ -518,6 +608,43 @@ class Zentrale:
         if e:
             e["verlauf"].sort(key=lambda v: v["t"])
             self._einsatz_neu(e)
+
+    def _antwort(
+        self,
+        einheit: dict[str, Any],
+        e: dict[str, Any],
+        z: dict[str, Any],
+        art: str,
+        grund: str,
+        wann: str,
+        von: str,
+    ) -> None:
+        """„Verstanden“ oder „Nicht möglich“."""
+        alt = z.get("antwort")
+        if z["status"] == FERTIG or (alt and (alt["art"] == art or alt["zeit"] > wann)):
+            return
+        z["antwort"] = {"art": art, "zeit": wann, "von": von, **({"grund": grund} if grund else {})}
+        if art == "nein":
+            z.update(status=None, zeit=max(wann, z["zeit"]))
+            if einheit.get("einsatz") == e["id"]:
+                einheit["einsatz"] = None
+        self._verlauf(
+            e, "antwort", von, wann, e=einheit["id"], antwort=art, **({"text": grund} if grund else {})
+        )
+        self.melder.weg(e, z)
+        if art == "nein":
+            self._abschluss_pruefen(e, von)
+        self.hass.bus.async_fire(
+            EREIGNIS_ANTWORT,
+            {
+                "einheit": einheit["name"],
+                "antwort": art,
+                "grund": grund,
+                "id": e["id"],
+                "stichwort": e["stichwort"],
+                "adresse": e["adresse"],
+            },
+        )
 
     def _status(
         self,
@@ -587,13 +714,21 @@ class Zentrale:
             "einsatz": None,
             "sprechwunsch": None,
             "zugang": None,
+            "geraet": None,
         }
 
+    def einheit_oder_nichts(self, kennung: str) -> dict[str, Any] | None:
+        """Einheit zur Kennung."""
+        return next((e for e in self.daten["einheiten"] if e["id"] == kennung), None)
+
     def _einheit(self, kennung: str) -> dict[str, Any]:
-        for e in self.daten["einheiten"]:
-            if e["id"] == kennung:
-                return e
-        raise Fehler("Diese Einheit gibt es nicht mehr")
+        if (e := self.einheit_oder_nichts(kennung)) is None:
+            raise Fehler("Diese Einheit gibt es nicht mehr")
+        return e
+
+    async def testmeldung(self, kennung: str) -> str:
+        """Testmeldung an das Gerät der Einheit."""
+        return await self.melder.test(self._einheit(kennung))
 
     def _name_pruefen(self, name: Any, ausser: str | None = None) -> str:
         rein = _kurz(name, 60)
@@ -616,8 +751,10 @@ class Zentrale:
         return einheit["id"]
 
     @callback
-    def einheit_aendern(self, kennung: str, name: str | None, art: str | None) -> None:
-        """Umbenennen oder andere Art."""
+    def einheit_aendern(
+        self, kennung: str, name: str | None, art: str | None, geraet: str | None = None
+    ) -> None:
+        """Umbenennen, andere Art oder anderes Gerät („auto“ erkennt es selbst, „“ schaltet ab)."""
         einheit = self._einheit(kennung)
         if name is not None:
             einheit["name"] = self._name_pruefen(name, kennung)
@@ -625,6 +762,10 @@ class Zentrale:
             if art not in ARTEN:
                 raise Fehler("Unbekannte Art")
             einheit["art"] = art
+        if geraet is not None:
+            if geraet not in ("", "auto") and geraet not in self.melder.geraete():
+                raise Fehler("Dieses Gerät gibt es nicht")
+            einheit["geraet"] = None if geraet == "auto" else geraet
         self._einheiten_neu()
 
     @callback
@@ -633,7 +774,8 @@ class Zentrale:
         einheit = self._einheit(kennung)
         for e in self.daten["einsaetze"].values():
             if not e["erledigt"] and any(
-                z["e"] == kennung and z["status"] != FERTIG for z in e["zuweisungen"]
+                z["e"] == kennung and z["status"] != FERTIG and not self.abgelehnt(z)
+                for z in e["zuweisungen"]
             ):
                 raise Fehler(f"„{einheit['name']}“ hat noch einen offenen Einsatz ({e['stichwort']})")
         # Im Verlauf alter Einsätze bleibt der Name lesbar.
@@ -789,18 +931,21 @@ class Zentrale:
                     "zeit": e["zeit"],
                     "seit": z["seit"],
                     "status": FERTIG if fertig else z["status"],
+                    "antwort": (z.get("antwort") or {}).get("art"),
                     "weitere": sorted(
-                        self._name(x) for x in e["zuweisungen"] if x["e"] != eid and x["status"] != FERTIG
+                        self._name(x)
+                        for x in e["zuweisungen"]
+                        if x["e"] != eid and x["status"] != FERTIG and not self.abgelehnt(x)
                     ),
                     "verlauf": [
-                        {k: v[k] for k in ("t", "art", "status", "text", "fertig") if k in v}
+                        {k: v[k] for k in ("t", "art", "status", "text", "fertig", "antwort") if k in v}
                         for v in e["verlauf"]
                         if v["art"] == "hinweis"
-                        or (v.get("e") == eid and v["art"] in ("status", "rueckmeldung"))
+                        or (v.get("e") == eid and v["art"] in ("status", "rueckmeldung", "antwort"))
                     ],
                 }
             )
-        einsaetze.sort(key=lambda e: (e["status"] == FERTIG, e["seit"], e["zeit"]))
+        einsaetze.sort(key=lambda e: (e["status"] == FERTIG, e["antwort"] == "nein", e["seit"], e["zeit"]))
         aus = {
             "einheit": {k: einheit[k] for k in ("name", "status", "status_zeit", "sprechwunsch")},
             "einsaetze": einsaetze,

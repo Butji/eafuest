@@ -37,3 +37,5 @@
 .eaf .reihe { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; } .eaf .reihe > button { flex: 1 1 140px; } .eaf .stapel { display: grid; gap: 8px; margin-top: 16px; }
 .eaf .eaf-toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 5; background: var(--gruen); color: #fff; border-radius: 16px; padding: 12px 18px; max-width: calc(100vw - 32px); box-shadow: 0 4px 16px rgba(0, 0, 0, .4); } .eaf .eaf-toast.rot { background: var(--rot); }
 .eaf [hidden] { display: none !important; }
+.eaf .einsatz.wartet { box-shadow: inset 0 0 0 3px var(--gelb); } .eaf .antwort { padding: 0 16px 16px; } .eaf .antwort .reihe { margin-top: 8px; } .eaf .antwort .reihe > button { flex: 1 1 100px; min-height: 60px; font-weight: 600; } .eaf .antwort > button { margin-left: 8px; }
+.eaf .sw { background: var(--gelb); color: #fff; }

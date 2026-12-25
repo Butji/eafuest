@@ -212,6 +212,9 @@ class ApiView(HomeAssistantView):
         status = daten.get("status")
         if status is not None and (type(status) is not int or not 0 <= status <= 6):
             return self._antwort({"fehler": "Diesen Status gibt es nicht"}, HTTPStatus.BAD_REQUEST)
+        antwort = daten.get("antwort")
+        if antwort is not None and antwort not in ("ja", "nein"):
+            return self._antwort({"fehler": "Diese Antwort gibt es nicht"}, HTTPStatus.BAD_REQUEST)
         try:
             z.melden(
                 einheit["id"],
@@ -222,6 +225,7 @@ class ApiView(HomeAssistantView):
                 text=text("text", 1000),
                 zeit=text("zeit", 40),
                 kennung=text("kennung", 64),
+                antwort=antwort,
                 nur_zugewiesen=True,
             )
         except Fehler as err:

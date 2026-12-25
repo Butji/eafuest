@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "eafuest"
 NAME: Final = "EAFüSt"
-VERSION: Final = "0.1.0"
+VERSION: Final = "0.2.0"
 
 SPEICHER_VERSION: Final = 1
 
@@ -75,8 +75,14 @@ STATUS_TEXT: Final = {
 
 FERTIG: Final = 9  # Zuweisung abgeschlossen
 
+# Kritische Meldung aufs Tablet: jede Minute, höchstens zehnmal.
+MELDUNG_ALLE_SEKUNDEN: Final = 60
+MELDUNG_HOECHSTENS: Final = 10
+MELDUNG_ZIEL: Final = "/fahrzeug-tablet/eafuest"
+
 EREIGNIS_NEU: Final = f"{DOMAIN}_neuer_einsatz"
 EREIGNIS_ZUGEWIESEN: Final = f"{DOMAIN}_zugewiesen"
+EREIGNIS_ANTWORT: Final = f"{DOMAIN}_antwort"
 EREIGNIS_STATUS: Final = f"{DOMAIN}_status"
 EREIGNIS_RUECKMELDUNG: Final = f"{DOMAIN}_rueckmeldung"
 
