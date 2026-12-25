@@ -1,0 +1,79 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "EAFüSt einrichten",
+        "description": "Postfach, in dem die Einsatzmails ankommen. Es wird nur lesend geöffnet, Mails bleiben ungelesen. Ohne Server startet die EAFüSt ohne Mailabruf, das Postfach lässt sich später nachtragen.",
+        "data": {
+          "server": "IMAP-Server",
+          "port": "Port",
+          "benutzer": "Benutzername",
+          "passwort": "Passwort",
+          "ordner": "Ordner",
+          "absender": "Nur von diesen Absendern",
+          "organisation": "Organisation im Protokoll"
+        },
+        "data_description": {
+          "port": "993 mit TLS, 143 mit STARTTLS",
+          "absender": "Adressen oder Domains, mit Komma getrennt. Leer: alle Absender.",
+          "organisation": "Nur Protokolle dieser Organisation werden übernommen. Leer: alle Alamos-Protokolle."
+        }
+      },
+      "reconfigure": {
+        "title": "Postfach ändern",
+        "description": "Lass das Passwort leer, wenn es gleich bleibt.",
+        "data": {
+          "server": "IMAP-Server",
+          "port": "Port",
+          "benutzer": "Benutzername",
+          "passwort": "Passwort",
+          "ordner": "Ordner",
+          "absender": "Nur von diesen Absendern",
+          "organisation": "Organisation im Protokoll"
+        },
+        "data_description": {
+          "port": "993 mit TLS, 143 mit STARTTLS",
+          "absender": "Adressen oder Domains, mit Komma getrennt. Leer: alle Absender.",
+          "organisation": "Nur Protokolle dieser Organisation werden übernommen. Leer: alle Alamos-Protokolle."
+        }
+      }
+    },
+    "error": {
+      "angaben_fehlen": "Benutzername und Passwort fehlen",
+      "anmeldung": "Benutzername oder Passwort stimmt nicht",
+      "ordner": "Diesen Ordner gibt es im Postfach nicht",
+      "verbindung": "Mailserver nicht erreichbar"
+    },
+    "abort": {
+      "reconfigure_successful": "Postfach gespeichert",
+      "single_instance_allowed": "Die EAFüSt ist schon eingerichtet"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "EAFüSt",
+        "data": {
+          "disponenten": "Dürfen Einsätze zuweisen und Einheiten verwalten",
+          "adresse": "Öffentliche Adresse für die externe Seite"
+        },
+        "data_description": {
+          "disponenten": "Administratoren dürfen es immer.",
+          "adresse": "Daraus entstehen die Links zum Teilen, zum Beispiel die Adresse des Tailscale Funnel."
+        }
+      }
+    },
+    "error": {
+      "https": "Die Adresse muss mit https:// beginnen"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "neue_einsaetze": { "name": "Neue Einsätze" },
+      "laufende_einsaetze": { "name": "Laufende Einsätze" }
+    },
+    "binary_sensor": {
+      "postfach": { "name": "Postfach" }
+    }
+  }
+}

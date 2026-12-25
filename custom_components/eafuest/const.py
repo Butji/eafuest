@@ -1,0 +1,83 @@
+"""Konstanten für EAFüSt."""
+
+from __future__ import annotations
+
+from typing import Final
+
+DOMAIN: Final = "eafuest"
+NAME: Final = "EAFüSt"
+VERSION: Final = "0.1.0"
+
+SPEICHER_VERSION: Final = 1
+
+CONF_SERVER: Final = "server"
+CONF_PORT: Final = "port"
+CONF_BENUTZER: Final = "benutzer"
+CONF_PASSWORT: Final = "passwort"
+CONF_ORDNER: Final = "ordner"
+CONF_ABSENDER: Final = "absender"
+CONF_ORGANISATION: Final = "organisation"
+CONF_DISPONENTEN: Final = "disponenten"
+CONF_ADRESSE: Final = "adresse"
+
+STANDARD_ORGANISATION: Final = "EAFüSt Naila"
+ABRUF_SEKUNDEN: Final = 30
+
+ART_FAHRZEUG: Final = "fahrzeug"
+ART_ORT: Final = "ort"
+ART_EXTERN: Final = "extern"
+ARTEN: Final = (ART_FAHRZEUG, ART_ORT, ART_EXTERN)
+
+STANDARD_EINHEITEN: Final = (
+    ("Naila 10/1", ART_FAHRZEUG),
+    ("Naila 11/1", ART_FAHRZEUG),
+    ("Naila 23/1", ART_FAHRZEUG),
+    ("Naila 30/1", ART_FAHRZEUG),
+    ("Naila 40/1", ART_FAHRZEUG),
+    ("Naila 41/1", ART_FAHRZEUG),
+    ("Naila 56/1", ART_FAHRZEUG),
+    ("Naila 61/1", ART_FAHRZEUG),
+    ("Lippertsgrün", ART_ORT),
+    ("Marlesreuth", ART_ORT),
+    ("Culmitz", ART_ORT),
+    ("Marxgrün", ART_ORT),
+)
+
+STANDARD_RUECKMELDUNGEN: Final = (
+    "Einsatzstelle erkundet",
+    "Arbeiten laufen",
+    "Dauert länger als 1 Stunde",
+    "Weitere Kräfte erforderlich",
+    "Weiteres Material erforderlich",
+    "Drehleiter erforderlich",
+    "Tauchpumpe / Wassersauger erforderlich",
+    "Energieversorger erforderlich",
+    "Bauhof / Straßenmeisterei erforderlich",
+    "Polizei erforderlich",
+    "Kein Tätigwerden erforderlich",
+    "Adresse nicht gefunden",
+    "Niemand anzutreffen",
+    "Einsatzstelle übergeben",
+    "Baum beseitigt, Straße frei",
+    "Keller ausgepumpt",
+    "Gebäude gesichert",
+)
+
+STATUS_TEXT: Final = {
+    0: "Dringender Sprechwunsch",
+    1: "Frei über Funk",
+    2: "Frei auf Wache",
+    3: "Einsatz übernommen",
+    4: "Am Einsatzort",
+    5: "Sprechwunsch",
+    6: "Nicht einsatzbereit",
+}
+
+FERTIG: Final = 9  # Zuweisung abgeschlossen
+
+EREIGNIS_NEU: Final = f"{DOMAIN}_neuer_einsatz"
+EREIGNIS_ZUGEWIESEN: Final = f"{DOMAIN}_zugewiesen"
+EREIGNIS_STATUS: Final = f"{DOMAIN}_status"
+EREIGNIS_RUECKMELDUNG: Final = f"{DOMAIN}_rueckmeldung"
+
+SIGNAL: Final = f"{DOMAIN}_neu"

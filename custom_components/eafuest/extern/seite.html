@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex, nofollow">
+<title>EAFüSt Einsätze</title>
+<link rel="icon" href="/eafuest-datei/symbol.png">
+<link rel="apple-touch-icon" href="/eafuest-datei/symbol.png">
+<link rel="stylesheet" href="/eafuest-datei/seite.css?v=__VERSION__">
+</head>
+<body>
+<main>
+  <form id="anmelden" class="eaf" hidden>
+    <h1>EAFüSt Naila</h1>
+    <p>Einsätze für zugewiesene Kräfte. Link und Passwort kommen von der EAFüSt.</p>
+    <label for="passwort">Passwort</label>
+    <input id="passwort" type="password" autocomplete="current-password" required maxlength="200">
+    <label class="zeigen"><input type="checkbox" id="zeigen"> Passwort anzeigen</label>
+    <p id="fehler" role="alert" hidden></p>
+    <button class="blau">Anmelden</button>
+  </form>
+  <div id="einsaetze" hidden></div>
+  <p id="lade">Lädt …</p>
+  <noscript>Diese Seite braucht JavaScript.</noscript>
+</main>
+<script src="/eafuest-datei/seite.js?v=__VERSION__"></script>
+</body>
+</html>
