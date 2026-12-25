@@ -22,6 +22,8 @@ karten = (
     .replace("/*__GEMEINSAM__*/", js)
     .replace("/*__CSS__*/", css.replace("\\", "\\\\").replace("`", "\\`"))
 )
+# Ohne Einrückung bleibt die Datei unter 64 KB, der Grenze beim Einspielen als Ressource.
+karten = "\n".join(z.lstrip() for z in karten.splitlines() if z.strip()) + "\n"
 (HIER.parent / "karten").mkdir(exist_ok=True)
 (HIER.parent / "karten" / "eafuest-karten.js").write_text(
     karten.replace("__VERSION__", VERSION), encoding="utf-8"
