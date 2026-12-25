@@ -580,7 +580,7 @@ class Einheiten extends Basis {
   zugang(e) {
     const alt = e.zugang;
     this.form(`<h2>Zugang für ${esc(e.name)}</h2><div class="felder"><label>Passwort${alt ? " (leer lassen: bleibt gleich)" : ""}<span class="pw"><input data-feld="pw" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" value="${alt ? "" : esc(vorschlag())}"><button data-wuerfeln="1">Vorschlagen</button></span></label>
-      <label>Gültig<select data-feld="tage"><option value="1">1 Tag</option><option value="3">3 Tage</option><option value="7" selected>7 Tage</option><option value="30">30 Tage</option><option value="">Bis zum Sperren</option></select></label>
+      <label>Gültig<select data-feld="tage"><option value="1">1 Tag</option><option value="3">3 Tage</option><option value="7"${e.art === "extern" ? " selected" : ""}>7 Tage</option><option value="30">30 Tage</option><option value=""${e.art === "extern" ? "" : " selected"}>Bis zum Sperren</option></select></label>
       ${alt ? '<label>Link<select data-feld="link"><option value="">Bisherigen Link behalten</option><option value="1">Neuen Link erzeugen, alter wird ungültig</option></select></label>' : ""}</div>
       <p class="leise">Das Passwort wird danach nicht mehr angezeigt.${alt ? " Bei neuem Passwort oder Link müssen sich alle neu anmelden." : ""}</p><div class="reihe"><button data-zu>Abbrechen</button><button class="blau" data-ok="1">${alt ? "Speichern" : "Link erstellen"}</button></div>`, async (x, w) => {
       if (x.wuerfeln) { w("pw").value = vorschlag(); return false; }
