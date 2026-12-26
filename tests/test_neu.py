@@ -5,6 +5,7 @@ import wave
 
 from custom_components.eafuest.adressen import lies_treffer, passt
 from custom_components.eafuest.durchsage import RATE, ansagetext, sprechbar, zusammensetzen
+from custom_components.eafuest.protokoll import ort_der_einheit
 
 
 def _merkmal(lat=50.33, lon=11.7, **eigenschaften):
@@ -120,3 +121,13 @@ def test_falsches_tonformat():
     except ValueError:
         return
     raise AssertionError("16 kHz hätte abgelehnt werden müssen")
+
+
+def test_ort_der_einheit():
+    assert ort_der_einheit("Marxgrün 43/1") == "Marxgrün"
+    assert ort_der_einheit("Marxgrün 65/1") == "Marxgrün"
+    assert ort_der_einheit("Culmitz") == "Culmitz"
+    assert ort_der_einheit("Florian Lippertsgrün 44/1") == "Lippertsgrün"
+    assert ort_der_einheit("FF Marlesreuth 43/1") == "Marlesreuth"
+    assert ort_der_einheit(" Bad Steben 10/1 ") == "Bad Steben"
+    assert ort_der_einheit("44/1") == ""

@@ -20,6 +20,7 @@ MAX_TEXT = 4000
 _NUMMER = re.compile(r"\b[A-Z]{1,3} ?\d+(?:\.\d+)? \d{6} \d{1,5}\b")
 _ZEIT = re.compile(r"\b(\d{2})\.(\d{2})\.(\d{2,4}) (\d{2}):(\d{2})(?::(\d{2}))?")
 _PLZ_ORT = re.compile(r"\b\d{5}\s+([^,;]+)$")
+_FUNKRUFNAME = re.compile(r"^(?:Florian\s+|FF\s+)?(.*?)[\s,]*\b\d{1,3}/\d{1,2}\s*$", re.IGNORECASE)
 
 
 class KeinProtokoll(Exception):
@@ -69,6 +70,12 @@ def ort_aus(adresse: str) -> str:
     # Ohne Postleitzahl: „Straße 1, Ort“
     hinten = adresse.rsplit(",", 1)[-1].strip() if "," in adresse else ""
     return hinten if hinten and not any(z.isdigit() for z in hinten) else ""
+
+
+def ort_der_einheit(name: str) -> str:
+    """Ort eines Außenorts: „Marxgrün 43/1“ und „Marxgrün“ stehen beide für Marxgrün."""
+    treffer = _FUNKRUFNAME.match(name.strip())
+    return (treffer.group(1) if treffer else name).strip()
 
 
 def _stuecke(seite: Any) -> list[_Stueck]:

@@ -55,7 +55,7 @@ from .datenschutz import ohne_melder
 from .durchsage import Durchsage, ansagetext
 from .melder import Melder
 from .monitor import Monitor
-from .protokoll import Protokoll, lies_protokoll, ort_aus
+from .protokoll import Protokoll, lies_protokoll, ort_aus, ort_der_einheit
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -258,7 +258,7 @@ class Zentrale:
     def _fuer_tablets(self, e: dict[str, Any]) -> bool:
         """Ob Konten ohne Dispo-Recht den Einsatz bekommen.
 
-        Geplantes nie. Übungen nur, wenn ein eigenes Fahrzeug dafür ausgewählt ist.
+        Geplantes nie. Übungen nur, wenn ein eigenes Fahrzeug oder ein Außenort dafür ausgewählt ist.
         """
         if e["plan"]:
             return False
@@ -468,7 +468,7 @@ class Zentrale:
         if self.daten["bf"]["pause"] or (nur_wenn_aktiv and not self._bf_aktiv()):
             return
         self.daten["bf"]["pause"] = {"seit": jetzt(), "grund": _kurz(grund, 120)}
-        # Fahrzeug-Tablets sollen jetzt nicht weiter wegen einer Übung rufen.
+        # Tablets von Fahrzeugen und Außenorten sollen jetzt nicht weiter wegen einer Übung rufen.
         for e, z in self._uebung_wartet():
             self.melder.weg(e, z)
         self._bf_neu()
@@ -520,7 +520,7 @@ class Zentrale:
                 u.update(status=2, status_zeit=None, einsatz=None, sprechwunsch=None)
                 self._abmelden(u["id"])
                 continue
-            # Eigene Fahrzeuge, die zuletzt in einer Übung gebunden waren, sind wieder frei.
+            # Fahrzeuge und Außenorte, die zuletzt in einer Übung gebunden waren, sind wieder frei.
             if u["einsatz"] in uebungen:
                 u.update(status=2, status_zeit=jetzt(), einsatz=None)
             if u["sprechwunsch"] and u["sprechwunsch"].get("einsatz") in uebungen:
@@ -641,8 +641,9 @@ class Zentrale:
         }
 
     def ortsnamen(self) -> list[str]:
-        """Außenorte, die in Adressen statt der Stadt stehen."""
-        return [u["name"] for u in self.daten["einheiten"] if u["art"] == ART_ORT]
+        """Außenorte, die in Adressen statt der Stadt stehen. Mehrere Fahrzeuge eines Orts zählen einmal."""
+        orte = (ort_der_einheit(u["name"]) for u in self.daten["einheiten"] if u["art"] == ART_ORT)
+        return list(dict.fromkeys(o for o in orte if o))
 
     @callback
     def _ort_suchen(self, e: dict[str, Any]) -> None:
@@ -845,14 +846,14 @@ class Zentrale:
         return self.einstellungen["auto_bf" if bf else "auto_echt"]
 
     def _passende(self, einheiten: Iterable[str], bf: bool) -> list[str]:
-        """Zu Übungen nur Übungseinheiten und eigene Fahrzeuge, zu echten Einsätzen nie Übungseinheiten."""
+        """Zu Übungen Übungseinheiten, eigene Fahrzeuge und Außenorte, zu echten Einsätzen nie Übungseinheiten."""
         aus = []
         for k in dict.fromkeys(einheiten):
             u = self._einheit(k)
             if not self._darf(u, bf):
                 raise Fehler(
                     f"„{u['name']}“ kann an einer Übung nicht teilnehmen. "
-                    "Möglich sind Übungseinheiten und die eigenen Fahrzeuge."
+                    "Möglich sind Übungseinheiten, die eigenen Fahrzeuge und die Außenorte."
                     if bf
                     else f"„{u['name']}“ gehört zum Berufsfeuerwehrtag und passt hier nicht"
                 )

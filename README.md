@@ -44,9 +44,9 @@ Alle Karten für Ansichten vom Typ „Panel“.
 ## Berufsfeuerwehrtag
 
 - Einheiten der Gruppe „BF-Tag“ gibt es nur im Übungsbereich. Sie lassen sich keinem echten Einsatz zuweisen.
-- An einer Übung können neben den Übungseinheiten die eigenen Fahrzeuge teilnehmen, Außenorte und externe Kräfte nicht. Ein ausgewähltes Fahrzeug bekommt den Übungsalarm wie einen Einsatz aufs Tablet, mit kritischer Meldung und Antwort. Stichwort, Meldung und Ansage tragen den Vorsatz „ÜBUNG“.
-- Alle anderen Tablets bekommen Übungseinsätze nicht, geplante Einsätze bekommt kein Tablet. Die Sensoren zählen Übungen nicht.
-- Ist die Übung unterbrochen, ruft kein Tablet mehr wegen einer Übung. Beim Fortsetzen werden unbeantwortete Übungsalarme neu gemeldet.
+- An einer Übung können neben den Übungseinheiten die eigenen Fahrzeuge und die Außenorte teilnehmen, externe Kräfte nicht. Ein ausgewähltes Fahrzeug bekommt den Übungsalarm wie einen Einsatz aufs Tablet, mit kritischer Meldung und Antwort. Ein ausgewählter Außenort bekommt ihn auf seine Seite und, falls ein Gerät hinterlegt ist, auch dorthin. Stichwort, Meldung und Ansage tragen den Vorsatz „ÜBUNG“.
+- Alle anderen Einheiten bekommen Übungseinsätze nicht, geplante Einsätze bekommt keine. Die Sensoren zählen Übungen nicht.
+- Ist die Übung unterbrochen, ruft kein Tablet und keine Seite mehr wegen einer Übung. Beim Fortsetzen werden unbeantwortete Übungsalarme neu gemeldet.
 - Je Einheit ein Link für den Einheitsführer (Status, Rückmeldungen, Fotos) und bis zu zwölf Nur-Lese-Links. Ob ein Passwort verlangt wird, ist je Link wählbar. Ohne Passwort geht es nur hier, nie bei echten Einheiten.
 - Löst Home Assistant das Ereignis `fe2_alarm` aus (echter Alarm), wird die Übung unterbrochen: Geplantes wird nicht alarmiert, automatische Durchsagen bleiben zehn Minuten aus.
 - „BF-Tag beenden“ sperrt alle Links der Übungseinheiten.
@@ -87,7 +87,9 @@ Aufbau: `{titel, version, stand, listen: [[…]], eintraege: [{s, w, p, t, k, a,
 
 Ereignisse für Automationen: `eafuest_neuer_einsatz`, `eafuest_zugewiesen` (mit `einheit`), `eafuest_antwort`, `eafuest_status`, `eafuest_rueckmeldung`, `eafuest_bild`. `eafuest_neuer_einsatz` und `eafuest_zugewiesen` tragen `uebung: true` bei Einsätzen des Berufsfeuerwehrtags.
 
-Das Tablet einer Einheit wird am Funkrufnamen erkannt („Naila 23/1“ → `notify.mobile_app_…_23_1`) und lässt sich in der Karte „Einheiten“ ändern. Dort gibt es auch eine Testmeldung.
+Das Tablet einer Einheit wird am Funkrufnamen erkannt („Naila 23/1“ → `notify.mobile_app_…_23_1`) und lässt sich in der Karte „Einheiten“ ändern. Dort gibt es auch eine Testmeldung. Bei Außenorten wird nichts von selbst erkannt, weil mehrere Orte dieselbe Nummer tragen können; ein Gerät lässt sich dort von Hand wählen.
+
+Außenorte können je Fahrzeug angelegt sein („Marxgrün 43/1“, „Marxgrün 65/1“). Als Ort zählt der Name ohne die Nummer: Bei einem Einsatz in Marxgrün werden beide Fahrzeuge vorgeschlagen, und die Adresssuche kennt Marxgrün als Ortsteil.
 
 ## Entwicklung
 

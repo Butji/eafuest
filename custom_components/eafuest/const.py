@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "eafuest"
 NAME: Final = "EAFüSt"
-VERSION: Final = "0.4.1"
+VERSION: Final = "0.4.2"
 
 SPEICHER_VERSION: Final = 1
 
@@ -28,8 +28,8 @@ ART_ORT: Final = "ort"
 ART_EXTERN: Final = "extern"
 ART_BF: Final = "bf"  # Einheit eines Berufsfeuerwehrtags, streng getrennt vom Einsatzbetrieb
 ARTEN: Final = (ART_FAHRZEUG, ART_ORT, ART_EXTERN, ART_BF)
-# An Übungen nehmen Übungseinheiten teil und, wenn ausgewählt, die eigenen Fahrzeuge.
-ARTEN_UEBUNG: Final = (ART_BF, ART_FAHRZEUG)
+# An Übungen nehmen Übungseinheiten teil und, wenn ausgewählt, eigene Fahrzeuge und Außenorte.
+ARTEN_UEBUNG: Final = (ART_BF, ART_FAHRZEUG, ART_ORT)
 # Steht auf Tablets und in Meldungen vor dem Stichwort, damit eine Übung nie wie ein Einsatz aussieht.
 UEBUNG_VORSATZ: Final = "ÜBUNG: "
 
@@ -42,10 +42,11 @@ STANDARD_EINHEITEN: Final = (
     ("Naila 41/1", ART_FAHRZEUG),
     ("Naila 56/1", ART_FAHRZEUG),
     ("Naila 61/1", ART_FAHRZEUG),
-    ("Lippertsgrün", ART_ORT),
-    ("Marlesreuth", ART_ORT),
-    ("Culmitz", ART_ORT),
-    ("Marxgrün", ART_ORT),
+    ("Lippertsgrün 44/1", ART_ORT),
+    ("Marlesreuth 43/1", ART_ORT),
+    ("Culmitz 44/1", ART_ORT),
+    ("Marxgrün 43/1", ART_ORT),
+    ("Marxgrün 65/1", ART_ORT),
 )
 
 STANDARD_RUECKMELDUNGEN: Final = (

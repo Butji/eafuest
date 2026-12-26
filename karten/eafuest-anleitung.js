@@ -6,11 +6,11 @@ const S = (t, h) => `<div class="hs"><b>${t}</b>${h}</div>`, G = (...x) => `<div
 const T = (t, h, auf) => `<details class="hilfe"${auf ? " open" : ""}><summary>${t}</summary><div class="hi">${h}</div></details>`;
 /*LEITSTELLE>*/
 const einbinden = (auf) => T("Außenorte und externe Kräfte einbinden", G(
-S("1. Einheit anlegen", "<p>Reiter <b>Einheiten</b>. Die Außenorte sind schon da. Für andere Wehren oder den Bauhof <b>Einheit anlegen</b>, Gruppe „Externe Kräfte“.</p>"),
+S("1. Einheit anlegen", "<p>Reiter <b>Einheiten</b>. Die Fahrzeuge der Außenorte sind schon da. Für andere Wehren oder den Bauhof <b>Einheit anlegen</b>, Gruppe „Externe Kräfte“.</p>"),
 S("2. Link erstellen", "<p>Beim Namen auf <b>Link erstellen</b>. Das vorgeschlagene Passwort lassen oder ein eigenes eintippen und die Gültigkeit wählen.</p>"),
 S("3. Link weitergeben", "<p><b>Link teilen</b> oder den QR-Code scannen lassen. Das Passwort getrennt durchgeben, am besten am Telefon. Es wird nur einmal angezeigt.</p>"),
 S("4. Anmeldung prüfen", "<p>Die Einheit öffnet den Link im Handybrowser und gibt das Passwort ein. Im Reiter „Einheiten“ steht dann <b>letzte Anmeldung</b> mit Uhrzeit.</p>"),
-S("5. Einsatz zuweisen", "<p>Wie bei den eigenen Fahrzeugen. Bei Einsätzen in einem Außenort wird der zuständige Ort oben vorgeschlagen.</p>"),
+S("5. Einsatz zuweisen", "<p>Wie bei den eigenen Fahrzeugen. Bei Einsätzen in einem Außenort stehen dessen Fahrzeuge oben als Vorschlag.</p>"),
 S("6. Danach sperren", "<p>Bei externen Kräften nach dem Einsatz auf <b>Sperren</b>. Links der Außenorte können bleiben, dann ist beim nächsten Unwetter alles bereit.</p>"))
 + W("<b>Außenorte und Externe bei jeder Zuweisung zusätzlich anrufen oder anfunken.</b> Ihre Seite gibt nur einen Ton, solange sie offen und das Handy entsperrt ist. Eine Meldung aufs Handy kommt nicht.")
 + "<ul><li>Sie sehen nur ihre eigenen Einsätze, ohne Meldername und Telefonnummer. Was genau ankommt, steht beim Einsatz unter <b>So sehen externe Kräfte den Text</b> und lässt sich über <b>Bearbeiten</b> ändern.</li><li>Eine Anleitung für die Einheit steht auf ihrer Seite.</li><li>Mehrere Personen können denselben Link benutzen.</li></ul>", auf);
@@ -24,7 +24,7 @@ S("3. Einsätze planen", "<p><b>Einsatz anlegen</b>, Einheiten wählen, Uhrzeit 
 S("4. Ton prüfen", "<p>Auf jedem Gerät einmal auf die Seite tippen. Zur Probe einen Einsatz „Probealarm“ schicken.</p>"),
 S("5. Loslegen", "<p><b>Auf Alarmmonitor zeigen</b> drücken. Bei jedem Alarm erscheint der Einsatz dort groß, mit Gong und Durchsage.</p>"),
 S("6. Beenden", "<p><b>Mehr</b>, <b>BF-Tag beenden</b>. Alle Links sind danach gesperrt.</p>"))
-+ W("<b>Übung und Einsatzbetrieb sind getrennt.</b> Eigene Fahrzeuge bekommen einen Übungsalarm nur, wenn ihr sie dafür auswählt. Auf ihrem Tablet steht dann <b>ÜBUNG</b> davor, in der Meldung und in der Ansage auch. Kommt ein echter Alarm über Alamos, wird die Übung unterbrochen: Nichts Geplantes wird alarmiert und kein Tablet ruft mehr wegen der Übung, bis hier jemand auf <b>Fortsetzen</b> tippt."), true)
++ W("<b>Übung und Einsatzbetrieb sind getrennt.</b> Eigene Fahrzeuge und Außenorte bekommen einen Übungsalarm nur, wenn ihr sie dafür auswählt. Bei ihnen steht dann <b>ÜBUNG</b> davor, in der Meldung und in der Ansage auch. Kommt ein echter Alarm über Alamos, wird die Übung unterbrochen: Nichts Geplantes wird alarmiert und kein Tablet ruft mehr wegen der Übung, bis hier jemand auf <b>Fortsetzen</b> tippt."), true)
 + planen + adresse + monitor;
 const dispo = (wo, ueb) => ueb ? bftag() : T("Einsatz verteilen", G(
 S("1. Neuer Einsatz", "<p>Einsatzmails erscheinen von selbst links unter <b>Neu</b>. Ohne Mail: <b>Einsatz anlegen</b> oder <b>PDF einlesen</b>. Beim Stichwort steht dann, was die AAO fordert.</p>"),

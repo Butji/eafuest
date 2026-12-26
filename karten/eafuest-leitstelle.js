@@ -4,7 +4,7 @@
 // eafuest-anleitung.js: Anleitungen. Daten kommen aus der Integration „EAFüSt“ (GitHub Butji/eafuest).
 // Quelle: Ordner „quelle“ im Repository, zusammengesetzt mit bauen.py.
 (() => {
-const VERSION = "0.4.1";
+const VERSION = "0.4.2";
 // Gemeinsamer Teil: Einsatzliste einer Einheit mit Status und Rückmeldungen.
 // Wird von bauen.py in die externe Seite und in die Karten für Home Assistant eingesetzt.
 const EAF = (() => {
@@ -230,7 +230,7 @@ t.textContent = text; t.classList.toggle("rot", !!rot); t.hidden = false; clearT
 }
 /*LEITSTELLE>*/
 // Wer zur Auswahl steht: beim BF-Tag die Übungseinheiten und die eigenen Fahrzeuge. Je Gruppe: Art, Titel, Einheiten, Hinweis
-gruppen(d) { return (this.bf ? ["bf", "fahrzeug"] : ["fahrzeug", "ort", "extern"]).map((a) => [a, ARTEN[a], d.einheiten.filter((x) => x.art === a), this.bf && a === "fahrzeug" ? '<p class="leise">Ausgewählte Fahrzeuge bekommen den Übungsalarm aufs Tablet, mit Ton und Antwort, gekennzeichnet als Übung.</p>' : ""]).filter((g) => g[2].length); }
+gruppen(d) { return (this.bf ? ["bf", "fahrzeug", "ort"] : ["fahrzeug", "ort", "extern"]).map((a) => [a, ARTEN[a], d.einheiten.filter((x) => x.art === a), this.bf && a !== "bf" ? `<p class="leise">${a === "ort" ? "Ausgewählte Außenorte bekommen den Übungsalarm auf ihre Seite, gekennzeichnet als Übung. Sie meldet sich nur, solange sie offen ist." : "Ausgewählte Fahrzeuge bekommen den Übungsalarm aufs Tablet, mit Ton und Antwort, gekennzeichnet als Übung."}</p>` : ""]).filter((g) => g[2].length); }
 belegt(d, x) { const f = lage(d, x.id, !this.bf); return f ? (this.bf ? " · echter Einsatz" : " · in Übung") : ""; }
 anleitung(wo) { frage(this._w, `<div class="kopfz"><h2>Anleitung</h2><button data-w="">Schließen</button></div>${window.EAF_HILFE ? window.EAF_HILFE.dispo(wo, this.bf) : "<p>Die Anleitung lädt noch. Bitte gleich noch einmal öffnen.</p>"}`, "gross"); }
 // Festes Fenster: tun(Knopfdaten, feld, fenster, knopf) schließt mit true.
@@ -322,7 +322,7 @@ ${neu.filter((e) => !this._ort || (e.ort || "Ohne Ort") === this._ort).map((e) =
 ${gepl.length ? `<header><h2>Geplant</h2><span class="zahl ruhig">${gepl.length}</span></header>${gepl.map((e) => this.geplant(d, e)).join("")}` : this.bf ? '<header><h2>Geplant</h2></header><p class="leise">Einsätze lassen sich vorher anlegen und später per Knopf oder zur Uhrzeit alarmieren.</p>' : ""}`);
 const l = this._zeig === "erledigt" ? erl : lauf;
 this.setze($('[data-sp="laufend"]'), `<header><h2>${this._zeig === "erledigt" ? "Erledigt" : "In Arbeit"}</h2><span class="zahl ruhig">${l.length}</span><button data-a="umschalten">${this._zeig === "erledigt" ? "In Arbeit zeigen" : `Erledigte (${erl.length})`}</button></header>${l.map((e) => this.karte(d, e)).join("") || `<p class="leer">${this._zeig === "erledigt" ? "In den letzten 48 Stunden wurde nichts erledigt." : "Kein Einsatz in Arbeit."}</p>`}`);
-this.setze($('[data-sp="einheiten"]'), (this.bf && !this.einheiten(d).length ? '<header><h2>Einheiten</h2></header><p class="leise">Noch keine angelegt.</p><button class="blau" data-a="bfeinheiten">Einheiten und Links</button>' : "") + this.gruppen(d).map(([a, t, l]) => { const x = this.bf && a === "fahrzeug" ? l.filter((e) => lage(d, e.id, true)) : l; return x.length ? `<header><h2>${t}</h2></header>${x.map((e) => { const n = lage(d, e.id, this.bf); return `<button class="eh" data-einheit="${esc(e.id)}">${marke(e.status)}<span>${esc(e.name)}<br><small>${n ? `${n} offene${n === 1 ? "r Einsatz" : " Einsätze"}` : "kein Einsatz"}${this.belegt(d, e)}</small></span></button>`; }).join("")}` : ""; }).join(""));
+this.setze($('[data-sp="einheiten"]'), (this.bf && !this.einheiten(d).length ? '<header><h2>Einheiten</h2></header><p class="leise">Noch keine angelegt.</p><button class="blau" data-a="bfeinheiten">Einheiten und Links</button>' : "") + this.gruppen(d).map(([a, t, l]) => { const x = this.bf && a !== "bf" ? l.filter((e) => lage(d, e.id, true)) : l; return x.length ? `<header><h2>${t}</h2></header>${x.map((e) => { const n = lage(d, e.id, this.bf); return `<button class="eh" data-einheit="${esc(e.id)}">${marke(e.status)}<span>${esc(e.name)}<br><small>${n ? `${n} offene${n === 1 ? "r Einsatz" : " Einsätze"}` : "kein Einsatz"}${this.belegt(d, e)}</small></span></button>`; }).join("")}` : ""; }).join(""));
 if (this._offen) this._offen();
 }
 // Echter Alarm und unterbrochene Übung
@@ -433,10 +433,10 @@ const ein = quelle.d.einstellungen || {}; let ansage = !!ein[this.bf ? "auto_bf"
 const an = new Set(e0.zuweisungen.filter((z) => !nein(z)).map((z) => z.e)), ab = new Set(e0.zuweisungen.filter(nein).map((z) => z.e));
 this.fenster(() => {
 const d = quelle.d, e = d.einsaetze.get(k); if (!e) return null;
-const vor = this.bf ? null : d.einheiten.find((x) => (x.art === "ort" || x.art === "extern") && e.ort && x.name.toLowerCase().includes(e.ort.toLowerCase()));
+const vor = this.bf ? [] : d.einheiten.filter((x) => (x.art === "ort" || x.art === "extern") && e.ort && x.name.toLowerCase().includes(e.ort.toLowerCase()));
 const knopf = (x, v) => { const n = lage(d, x.id, this.bf); return `<button data-e="${esc(x.id)}" class="${an.has(x.id) ? "an" : ""}${v ? " vor" : ""}" aria-pressed="${an.has(x.id)}">${marke(x.status, true)}<span>${esc(x.name)}<small>${ab.has(x.id) ? "hat abgelehnt" : (n ? `${n} offen` : x.status === 6 ? "nicht bereit" : "frei") + this.belegt(d, x)}</small></span></button>`; };
-return `<h2>Zuweisen</h2><p><b>${esc(e.stichwort)}</b><br>${esc(e.adresse)}</p>${aao(e)}${vor ? `<h3>Zuständiger Ort</h3><div class="wahl">${knopf(vor, true)}</div>` : ""}
-${this.gruppen(d).map(([, t, l0, h]) => { const l = l0.filter((x) => x !== vor); return l.length ? `<h3>${t}</h3><div class="wahl">${l.map((x) => knopf(x)).join("")}</div>${h}` : ""; }).join("")}
+return `<h2>Zuweisen</h2><p><b>${esc(e.stichwort)}</b><br>${esc(e.adresse)}</p>${aao(e)}${vor.length ? `<h3>Zuständiger Ort</h3><div class="wahl">${vor.map((x) => knopf(x, true)).join("")}</div>` : ""}
+${this.gruppen(d).map(([, t, l0, h]) => { const l = l0.filter((x) => !vor.includes(x)); return l.length ? `<h3>${t}</h3><div class="wahl">${l.map((x) => knopf(x)).join("")}</div>${h}` : ""; }).join("")}
 ${d.einstellungen && !ein.fehlt ? `<h3>Gerätehaus</h3><div class="wahl"><button data-ds="1" class="${ansage ? "an" : ""}" aria-pressed="${ansage}"><span>Alarmtext durchsagen<small>${ansage ? "ja" : "nein"}</small></span></button></div>` : ""}
 <div class="reihe"><button data-zu>Abbrechen</button><button class="blau" data-ok="1">Zuweisen${an.size ? ` (${an.size})` : ""}</button></div>`;
 }, async (x, _d, malen) => {

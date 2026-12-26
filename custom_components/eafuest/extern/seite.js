@@ -164,7 +164,7 @@ const EAF = (() => {
     // o: { wurzel, schluessel, senden(x), oben }
     constructor(o) {
       // Ohne Benachrichtigung aufs Gerät (externe Seite) erinnert die offene Seite selbst.
-      if (o.erinnern) this.ruf = setInterval(() => { if (this.d && this.ausgang.auf(this.d).einsaetze.some((e) => this.wartet(e))) signal(2); }, 30000);
+      if (o.erinnern) this.ruf = setInterval(() => { if (this.d && this.ausgang.auf(this.d).einsaetze.some((e) => this.wartet(e) && !(e.uebung && this.d.pause))) signal(2); }, 30000);
       this.o = o; this.w = o.wurzel; this.entwurf = {}; this.auf = new Set(); this.gesehen = new Set(lesen(o.schluessel + "-gesehen", []));
       this.ausgang = new Ausgang(o.schluessel + "-ausgang", o.senden, (f) => { if (f) this.hinweis(f, true); this.zeichnen(); });
       if (o.bildSenden) this.bilder = new BildAusgang(o.schluessel, o.bildSenden, (f) => { if (f) this.hinweis(f, true); this.zeichnen(); });
@@ -332,11 +332,12 @@ const HILFE = (() => {
   const nummern = (l, ab = 1) => l.map((x, i) => x.replace("<b>", `<b>${i + ab}. `));
   const NOTFALL = W("<b>Alles hier geht nur an die EAFüSt, nicht an die Leitstelle.</b> Das gilt auch für 5 und 0. In einer Notlage Funk oder 112 benutzen.");
   const FUNKLOCH = "<li><b>Kein Netz?</b> Einfach weiterarbeiten. Status, Texte und Fotos werden gespeichert und später mit der richtigen Uhrzeit gesendet. Bis dahin steht „wird übertragen“ dabei.</li>";
+  const UEB = "<li><b>Steht ÜBUNG davor,</b> ist es kein echter Einsatz, sondern Berufsfeuerwehrtag oder Ausbildung. Bedient wird er genauso.</li>";
   /*<EINHEIT*/
   
   /*EXTERN>*/
   const extern = T("Anleitung: So funktioniert diese Seite", W("<b>Seite offen, Bildschirm an und Ton laut lassen.</b> Ist das Handy gesperrt oder die Seite zu, meldet sie sich nicht. Neue Einsätze erscheinen von selbst, meist innerhalb von 10 Sekunden.") + G(...nummern(ABLAUF)) + NOTFALL
-    + `<ul>${FUNKLOCH}<li><b>Mehrere Leute</b> können denselben Link und dasselbe Passwort gleichzeitig benutzen. Alle sehen denselben Stand.</li><li><b>Neu anmelden</b> müsst ihr euch nach 24 Stunden ohne Nutzung, spätestens nach drei Tagen.</li><li><b>Falsch abgelehnt?</b> Beim Einsatz auf <b>Doch übernehmen</b> tippen.</li><li><b>Blauer Text „EAFüSt:“</b> im Verlauf ist ein Hinweis an euch.</li><li><b>Fotos</b> sehen nur ihr, die EAFüSt und die Fahrzeuge aus Naila.</li></ul>`);
+    + `<ul>${FUNKLOCH}${UEB}<li><b>Mehrere Leute</b> können denselben Link und dasselbe Passwort gleichzeitig benutzen. Alle sehen denselben Stand.</li><li><b>Neu anmelden</b> müsst ihr euch nach 24 Stunden ohne Nutzung, spätestens nach drei Tagen.</li><li><b>Falsch abgelehnt?</b> Beim Einsatz auf <b>Doch übernehmen</b> tippen.</li><li><b>Blauer Text „EAFüSt:“</b> im Verlauf ist ein Hinweis an euch.</li><li><b>Fotos</b> sehen nur ihr, die EAFüSt und die Fahrzeuge aus Naila.</li></ul>`);
   const TON = "<li><b>Ton:</b> Einmal auf die Seite tippen, sonst bleibt sie stumm. Neue Alarme werden vorgelesen, das lässt sich oben ausschalten.</li>";
   const bf = T("Anleitung: So funktioniert diese Seite", W("<b>Das ist eine Übung.</b> Alles hier geht nur an die Leitung des Berufsfeuerwehrtags. Passiert wirklich etwas: 112 wählen und den Betreuern Bescheid sagen.") + G(...nummern(ABLAUF)) + `<ul>${TON}${FUNKLOCH}<li><b>Seite offen und Bildschirm an lassen.</b> Neue Einsätze erscheinen von selbst, meist innerhalb von 10 Sekunden.</li><li><b>Steht oben „Übung unterbrochen“,</b> bitte auf die Betreuer warten.</li></ul>`);
   const lesen = T("Anleitung: Diese Seite zeigt nur an", `<ul>${TON}<li>Antippen klappt einen Einsatz auf, mit Text, Fotos und <b>Navigation starten</b>.</li><li>Status und Rückmeldungen gibt der Einheitsführer über seinen eigenen Link.</li><li><b>Seite offen und Bildschirm an lassen.</b> Neue Einsätze erscheinen von selbst, meist innerhalb von 10 Sekunden.</li></ul>`);

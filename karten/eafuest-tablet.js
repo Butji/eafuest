@@ -4,7 +4,7 @@
 // eafuest-anleitung.js: Anleitungen. Daten kommen aus der Integration „EAFüSt“ (GitHub Butji/eafuest).
 // Quelle: Ordner „quelle“ im Repository, zusammengesetzt mit bauen.py.
 (() => {
-const VERSION = "0.4.1";
+const VERSION = "0.4.2";
 // Gemeinsamer Teil: Einsatzliste einer Einheit mit Status und Rückmeldungen.
 // Wird von bauen.py in die externe Seite und in die Karten für Home Assistant eingesetzt.
 const EAF = (() => {
@@ -164,7 +164,7 @@ class Liste {
 // o: { wurzel, schluessel, senden(x), oben }
 constructor(o) {
 // Ohne Benachrichtigung aufs Gerät (externe Seite) erinnert die offene Seite selbst.
-if (o.erinnern) this.ruf = setInterval(() => { if (this.d && this.ausgang.auf(this.d).einsaetze.some((e) => this.wartet(e))) signal(2); }, 30000);
+if (o.erinnern) this.ruf = setInterval(() => { if (this.d && this.ausgang.auf(this.d).einsaetze.some((e) => this.wartet(e) && !(e.uebung && this.d.pause))) signal(2); }, 30000);
 this.o = o; this.w = o.wurzel; this.entwurf = {}; this.auf = new Set(); this.gesehen = new Set(lesen(o.schluessel + "-gesehen", []));
 this.ausgang = new Ausgang(o.schluessel + "-ausgang", o.senden, (f) => { if (f) this.hinweis(f, true); this.zeichnen(); });
 if (o.bildSenden) this.bilder = new BildAusgang(o.schluessel, o.bildSenden, (f) => { if (f) this.hinweis(f, true); this.zeichnen(); });
@@ -323,11 +323,12 @@ S("Einsatz beenden", "<p><b>1</b> (frei über Funk) oder <b>2</b> (frei auf Wach
 const nummern = (l, ab = 1) => l.map((x, i) => x.replace("<b>", `<b>${i + ab}. `));
 const NOTFALL = W("<b>Alles hier geht nur an die EAFüSt, nicht an die Leitstelle.</b> Das gilt auch für 5 und 0. In einer Notlage Funk oder 112 benutzen.");
 const FUNKLOCH = "<li><b>Kein Netz?</b> Einfach weiterarbeiten. Status, Texte und Fotos werden gespeichert und später mit der richtigen Uhrzeit gesendet. Bis dahin steht „wird übertragen“ dabei.</li>";
+const UEB = "<li><b>Steht ÜBUNG davor,</b> ist es kein echter Einsatz, sondern Berufsfeuerwehrtag oder Ausbildung. Bedient wird er genauso.</li>";
 /*<EINHEIT*/
 /*FAHRZEUG>*/
 const fahrzeug = T("Anleitung: So arbeitet ihr einen Einsatz ab", G(
 S("1. Tablet meldet sich", "<p>Alarmton und Ansage „Nicht zeitkritischer Einsatz“. Die Meldung wiederholt sich jede Minute, höchstens zehnmal, bis jemand antwortet. Antworten geht direkt in der Meldung oder hier.</p>"),
-...nummern(ABLAUF, 2)) + NOTFALL + `<ul>${FUNKLOCH}<li><b>Steht ÜBUNG davor,</b> ist es kein echter Einsatz, sondern Berufsfeuerwehrtag oder Ausbildung. Bedient wird er genauso.</li><li><b>Mehrere Einsätze?</b> Sie stehen untereinander. Status und Fotos gehören immer zu dem Einsatz, bei dem ihr sie antippt.</li><li><b>Falsch abgelehnt?</b> Beim Einsatz auf <b>Doch übernehmen</b> tippen.</li><li><b>Blauer Text „EAFüSt:“</b> im Verlauf ist ein Hinweis an euch.</li></ul>`);
+...nummern(ABLAUF, 2)) + NOTFALL + `<ul>${FUNKLOCH}${UEB}<li><b>Mehrere Einsätze?</b> Sie stehen untereinander. Status und Fotos gehören immer zu dem Einsatz, bei dem ihr sie antippt.</li><li><b>Falsch abgelehnt?</b> Beim Einsatz auf <b>Doch übernehmen</b> tippen.</li><li><b>Blauer Text „EAFüSt:“</b> im Verlauf ist ein Hinweis an euch.</li></ul>`);
 /*<FAHRZEUG*/
 return { /*FAHRZEUG>*/ fahrzeug, /*<FAHRZEUG*/   };
 })();
@@ -501,7 +502,10 @@ leer(t) { const l = this._w.querySelector(".leer"); l.hidden = false; l.textCont
 meine(d) {
 const u = this._hass.user || {}, p = Object.values(this._hass.states).find((s) => s.entity_id.startsWith("person.") && u.id && s.attributes.user_id === u.id);
 const n = ` ${(p && p.attributes.friendly_name) || ""} ${u.name || ""} `.toLowerCase(), m = n.match(/\b\d{2}\/\d\b/);
-return d.einheiten.find((e) => (m ? e.art === "fahrzeug" && e.name.includes(m[0]) : e.art === "ort" && n.includes(e.name.toLowerCase())));
+// Erst der volle Name („Marxgrün 43/1“), weil Außenorte dieselbe Nummer tragen können; dann wie bisher.
+const voll = d.einheiten.find((e) => (e.art === "fahrzeug" || e.art === "ort") && n.includes(e.name.toLowerCase())); if (voll) return voll;
+if (m) return d.einheiten.find((e) => e.art === "fahrzeug" && e.name.includes(m[0]));
+const orte = d.einheiten.filter((e) => e.art === "ort" && n.includes(e.name.toLowerCase().replace(/\s+\d+\/\d+$/, ""))); return orte.length === 1 ? orte[0] : undefined;
 }
 zeichnen(d) {
 this._w.querySelector(".leer").hidden = true; this.verbindung();
