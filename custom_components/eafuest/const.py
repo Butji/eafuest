@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "eafuest"
 NAME: Final = "EAFüSt"
-VERSION: Final = "0.3.0"
+VERSION: Final = "0.4.0"
 
 SPEICHER_VERSION: Final = 1
 
@@ -26,7 +26,8 @@ ABRUF_SEKUNDEN: Final = 30
 ART_FAHRZEUG: Final = "fahrzeug"
 ART_ORT: Final = "ort"
 ART_EXTERN: Final = "extern"
-ARTEN: Final = (ART_FAHRZEUG, ART_ORT, ART_EXTERN)
+ART_BF: Final = "bf"  # Einheit eines Berufsfeuerwehrtags, streng getrennt vom Einsatzbetrieb
+ARTEN: Final = (ART_FAHRZEUG, ART_ORT, ART_EXTERN, ART_BF)
 
 STANDARD_EINHEITEN: Final = (
     ("Naila 10/1", ART_FAHRZEUG),
@@ -91,3 +92,31 @@ EREIGNIS_STATUS: Final = f"{DOMAIN}_status"
 EREIGNIS_RUECKMELDUNG: Final = f"{DOMAIN}_rueckmeldung"
 
 SIGNAL: Final = f"{DOMAIN}_neu"
+
+# Kommt über Alamos FE2 ein echter Alarm, löst Home Assistant dieses Ereignis aus.
+EREIGNIS_ECHTER_ALARM: Final = "fe2_alarm"
+
+LESE_LINKS_JE_EINHEIT: Final = 12
+
+# Entitäten darf nur ein Administrator festlegen, den Rest auch die EAFüSt.
+EINSTELLUNGEN_ADMIN: Final = {
+    "monitor_auf": ("button", "script"),
+    "monitor_zu": ("button", "script"),
+    "bildschirme": ("media_player",),
+    "ziele": ("media_player",),
+    "stimme": ("tts",),
+}
+STANDARD_EINSTELLUNGEN: Final = {
+    "monitor_auf": None,
+    "monitor_zu": None,
+    "bildschirme": [],
+    "ziele": [],
+    "stimme": None,
+    "gong": True,
+    # Adressen aus Einsatzmails ohne Zutun beim Kartendienst im Internet nachschlagen
+    "adressen_auto": False,
+    "auto_bf": True,
+    "auto_echt": False,
+    "vorspann_bf": "Achtung, Übung. Einsatz für den Berufsfeuerwehrtag.",
+    "vorspann_echt": "Einsatz für die EAFüSt.",
+}

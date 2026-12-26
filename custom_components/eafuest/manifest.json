@@ -3,7 +3,7 @@
   "name": "EAFüSt",
   "codeowners": ["@Butji"],
   "config_flow": true,
-  "after_dependencies": ["mobile_app", "notify"],
+  "after_dependencies": ["media_player", "mobile_app", "notify", "tts"],
   "dependencies": ["http", "websocket_api"],
   "documentation": "https://github.com/Butji/eafuest",
   "integration_type": "service",
@@ -11,5 +11,5 @@
   "issue_tracker": "https://github.com/Butji/eafuest/issues",
   "requirements": ["pypdf==7.4.2", "segno==1.6.6"],
   "single_config_entry": true,
-  "version": "0.3.0"
+  "version": "0.4.0"
 }

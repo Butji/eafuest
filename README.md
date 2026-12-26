@@ -9,7 +9,12 @@ Integration für Home Assistant: verteilt nicht zeitkritische Einsätze (Keller 
 - **Externe Kräfte:** eigene Seite je Einheit mit Link und Passwort, ohne HA-Konto.
 - **AAO-Hinweis (optional):** beim Anlegen eines Einsatzes Stichwort suchen und sehen, was die Alarm- und Ausrückeordnung fordert, ebenso im Einsatz und beim Zuweisen.
 - **Bilder je Einsatz:** Foto mit der Kamera des Geräts oder aus der Galerie, am Tablet, auf der externen Seite und in der EAFüSt. Im Funkloch bleiben Bilder im Browser gespeichert und gehen später raus.
-- **Anleitungen:** eingebaut in alle drei Karten und in die externe Seite.
+- **Anleitungen:** eingebaut in alle Karten und in die externe Seite.
+- **Planen:** Einsätze vorab anlegen, mit Einheiten, und später per Knopf oder zur festen Uhrzeit alarmieren.
+- **Adresse und Karte:** Beim Anlegen wird die Adresse gesucht und auf der Karte gezeigt, der Pin lässt sich setzen und verschieben.
+- **Alarmmonitor:** eigene Ansicht für große Bildschirme, nur im eigenen Netz erreichbar. Sie schließt sich bei einem echten Alarm von selbst.
+- **Durchsage:** Gong und Alarmtext über Lautsprecher in Home Assistant, mit lokaler Sprachausgabe. Die Seite der Einheiten liest neue Alarme vor.
+- **Berufsfeuerwehrtag:** eigener Übungsbereich mit frei angelegten Einheiten, einem Link für den Einheitsführer und beliebig vielen Nur-Lese-Links, streng getrennt vom Einsatzbetrieb.
 
 ## Installation
 
@@ -17,11 +22,12 @@ Integration für Home Assistant: verteilt nicht zeitkritische Einsätze (Keller 
 2. Home Assistant neu starten.
 3. **Einstellungen › Geräte & Dienste › Integration hinzufügen › EAFüSt**. Ohne Server startet sie ohne Mailabruf, das Postfach lässt sich über „Neu konfigurieren“ nachtragen.
 4. Unter „Konfigurieren“ festlegen, wer disponieren darf, und die öffentliche Adresse für die externen Links eintragen.
-5. `karten/eafuest-leitstelle.js`, `karten/eafuest-anleitung.js` und `karten/eafuest-tablet.js` als Dashboard-Ressourcen (JavaScript-Modul) einbinden.
+5. `karten/eafuest-leitstelle.js`, `karten/eafuest-einheiten.js`, `karten/eafuest-anlegen.js`, `karten/eafuest-anleitung.js` und `karten/eafuest-tablet.js` als Dashboard-Ressourcen (JavaScript-Modul) einbinden.
 
 | Karte | Zweck |
 |---|---|
 | `custom:eafuest-dispo-card` | Einsätze verteilen und verfolgen |
+| `custom:eafuest-dispo-card` mit `bereich: bf` | dasselbe für den Berufsfeuerwehrtag |
 | `custom:eafuest-einheiten-card` | Einheiten, Links, Passwörter, Rückmeldungen |
 | `custom:eafuest-einsaetze-card` | Fahrzeug-Tablet; erkennt die Einheit am Namen des Benutzers oder der Person |
 
@@ -34,6 +40,28 @@ Alle Karten für Ansichten vom Typ „Panel“.
 - Eine Einheit sieht nur ihre Einsätze. Beschriftete Meldernamen („Melder: …“) und Telefonnummern werden entfernt. Namen ohne Beschriftung im Fließtext erkennt der Filter nicht, dafür lässt sich der Text für Externe je Einsatz ändern.
 - Sperren, neues Passwort oder neuer Link beenden offene Anmeldungen sofort.
 - Status 0 geht nur an die EAFüSt, nicht an die Leitstelle. Die Seite weist darauf hin.
+
+## Berufsfeuerwehrtag
+
+- Einheiten der Gruppe „BF-Tag“ gibt es nur im Übungsbereich. Sie lassen sich keinem echten Einsatz zuweisen, echte Einheiten keinem Übungseinsatz.
+- Übungseinsätze und geplante Einsätze gehen nur an Konten, die disponieren dürfen. Fahrzeug-Tablets bekommen sie nicht, die Sensoren zählen sie nicht.
+- Je Einheit ein Link für den Einheitsführer (Status, Rückmeldungen, Fotos) und bis zu zwölf Nur-Lese-Links. Ob ein Passwort verlangt wird, ist je Link wählbar. Ohne Passwort geht es nur hier, nie bei echten Einheiten.
+- Löst Home Assistant das Ereignis `fe2_alarm` aus (echter Alarm), wird die Übung unterbrochen: Geplantes wird nicht alarmiert, automatische Durchsagen bleiben zehn Minuten aus.
+- „BF-Tag beenden“ sperrt alle Links der Übungseinheiten.
+
+## Alarmmonitor
+
+Die Ansicht liegt unter `/eafuest-monitor/<Schlüssel>` und braucht keine Anmeldung. Sie wird nur an direkte Aufrufe von privaten Adressen ausgeliefert, nicht über einen Proxy (Tailscale Funnel und Serve, Fernzugriff). Der Schlüssel im Link hat 192 Bit. Die Karte kommt aus `/local/karte/` (MapLibre und Vektorkacheln), ohne Internet.
+
+Geöffnet und geschlossen wird sie über zwei frei wählbare Knöpfe oder Skripte, zum Beispiel Befehle von HASS.Agent („Popup-Fenster (WebView)“ und „Popup-Fenster schließen“). Welche das sind, legt ein Administrator im Fenster „Alarmmonitor und Durchsage“ fest. Dort steht auch die Schritt-für-Schritt-Anleitung. Bei `fe2_alarm` wird die Ansicht geschlossen und nachgefasst, bis sie nicht mehr abgefragt wird. Bis dahin zeigt sie den echten Alarm.
+
+## Durchsage
+
+Gong und Text werden zu einer WAV-Datei zusammengesetzt und mit `media_player.play_media` (`announce: true`) abgespielt. Die Datei ist drei Minuten lang und nur im eigenen Netz abrufbar. Ohne Auswahl nimmt die Integration eine lokale Sprachausgabe (Wyoming/Piper), nie von selbst eine im Internet. Der Text wird nicht im TTS-Zwischenspeicher auf der Platte abgelegt.
+
+## Adresssuche
+
+Adressen sucht der freie Dienst Photon (photon.komoot.io, Daten von OpenStreetMap). Übertragen wird nur der Adresstext. Beim Anlegen und Bearbeiten geschieht das beim Tippen, für Einsätze aus Mails nur, wenn der Schalter „Adressen aus Einsatzmails automatisch suchen“ an ist. Ein von Hand gesetzter Pin bleibt, auch wenn die Adresse geändert wird.
 
 ## AAO-Hinweis
 
@@ -53,10 +81,10 @@ Aufbau: `{titel, version, stand, listen: [[…]], eintraege: [{s, w, p, t, k, a,
 
 `sensor.eafust_neue_einsatze`, `sensor.eafust_laufende_einsatze`, `binary_sensor.eafust_postfach`
 
-Ereignisse für Automationen: `eafuest_neuer_einsatz`, `eafuest_zugewiesen` (mit `einheit`), `eafuest_antwort`, `eafuest_status`, `eafuest_rueckmeldung`, `eafuest_bild`.
+Ereignisse für Automationen: `eafuest_neuer_einsatz`, `eafuest_zugewiesen` (mit `einheit`), `eafuest_antwort`, `eafuest_status`, `eafuest_rueckmeldung`, `eafuest_bild`. `eafuest_neuer_einsatz` und `eafuest_zugewiesen` tragen `uebung: true` bei Einsätzen des Berufsfeuerwehrtags.
 
 Das Tablet einer Einheit wird am Funkrufnamen erkannt („Naila 23/1“ → `notify.mobile_app_…_23_1`) und lässt sich in der Karte „Einheiten“ ändern. Dort gibt es auch eine Testmeldung.
 
 ## Entwicklung
 
-Die Oberfläche liegt in `quelle/` und wird mit `python3 quelle/bauen.py` zusammengesetzt. Tests: `pip install pytest pypdf reportlab`, dann `pytest tests`.
+Die Oberfläche liegt in `quelle/` und wird mit `python3 quelle/bauen.py` zusammengesetzt. Tests: `pip install pytest pypdf reportlab`, dann `pytest tests` (mit Python 3.14 und installiertem Home Assistant).

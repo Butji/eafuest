@@ -2,7 +2,12 @@
 (() => {
   "use strict";
   const link = location.pathname.split("/").filter(Boolean)[1] || "", $ = (i) => document.getElementById(i);
-  let liste = null, summe = null, stand = 0, weg = false, takt = null;
+  let liste = null, summe = null, stand = 0, weg = false, takt = null, tonAn = false, wach = null, art = {};
+  // Browser erlauben Ton, Stimme und dauerhaft hellen Bildschirm erst nach einem Tippen.
+  const vorlesen = () => EAF.lesen("eaf-vorlesen", true);
+  async function hell() { try { if (!document.hidden && navigator.wakeLock) wach = await navigator.wakeLock.request("screen"); } catch (e) { wach = null; } }
+  function tonEin() { if (tonAn) return; tonAn = true; EAF.signal(1); EAF.sprich(" "); hell(); if (liste) liste.zeichnen(); }
+  document.addEventListener("click", tonEin);
 
   async function ruf(aktion, daten = {}) {
     let r; const bild = daten instanceof Blob;
@@ -23,17 +28,18 @@
     if (!d.unveraendert) {
       summe = d.summe;
       liste = liste || new EAF.Liste({
-        wurzel: $("einsaetze"), schluessel: "eaf-" + link.slice(0, 8), oben, erinnern: true, hilfe: HILFE.extern,
+        wurzel: $("einsaetze"), schluessel: "eaf-" + link.slice(0, 8), oben, erinnern: true, hilfe: d.lesen ? HILFE.lesen : d.bf ? HILFE.bf : HILFE.extern,
+        ansagen: (l) => { if (vorlesen()) setTimeout(() => EAF.sprich(l.map((e) => e.ansage).filter(Boolean).slice(0, 3).join(" ")), 1500); },
         bildUrl: async (pfad, groesse) => `/api/eafuest/${encodeURIComponent(link)}/bild/${pfad}/${groesse}`,
         bildSenden: async (x) => { try { uebernehmen(await ruf(`bild/${x.einsatz}?${new URLSearchParams({ zeit: x.zeit, kennung: x.kennung })}`, x.blob)); } catch (e) { if (e.anmelden) anmeldung("Bitte neu anmelden, deine Bilder werden danach übertragen."); throw e; } },
         bildWeg: async (einsatz, bild) => uebernehmen(await ruf("bild_loeschen", { einsatz, bild })),
         senden: async (x) => { try { uebernehmen(await ruf("melden", x)); } catch (e) { if (e.anmelden) anmeldung("Bitte neu anmelden, deine Meldung wird danach übertragen."); if (e.ungueltig) ungueltig(e.message); throw e; } },
       });
-      liste.daten(d); document.title = `${d.einheit.name} · EAFüSt`;
+      art = d; liste.daten(d); document.title = `${d.einheit.name} · EAFüSt`;
     } else if (liste) liste.zeichnen();
     if ($("einsaetze").hidden) zeige("einsaetze");
   }
-  const oben = () => `<div class="leiste">${weg ? `<span class="weg">Keine Verbindung seit ${EAF.uhr(stand)}</span>` : "<span>EAFüSt Naila</span>"}<button id="abmelden">Abmelden</button></div>`;
+  const oben = () => `${art.bf ? `<p class="uebung${art.pause ? " halt" : ""}">${art.pause ? "<b>Übung unterbrochen</b><br>Bitte auf die Betreuer warten." : "<b>Übung</b> · Berufsfeuerwehrtag"}</p>` : ""}${tonAn ? "" : '<button class="ton">Ton einschalten: hier tippen, damit Alarme zu hören sind</button>'}<div class="leiste">${weg ? `<span class="weg">Keine Verbindung seit ${EAF.uhr(stand)}</span>` : "<span>EAFüSt Naila</span>"}<span class="rechts"><button id="vorlesen" aria-pressed="${vorlesen()}">Vorlesen: ${vorlesen() ? "an" : "aus"}</button>${art.offen ? "" : '<button id="abmelden">Abmelden</button>'}</span></div>`;
 
   async function holen() {
     if (holen.laeuft) return; holen.laeuft = true;
@@ -54,11 +60,12 @@
   });
   $("zeigen").addEventListener("change", (ev) => { $("passwort").type = ev.target.checked ? "text" : "password"; });
   document.addEventListener("click", async (ev) => {
+    if (ev.target.id === "vorlesen") { EAF.merken("eaf-vorlesen", !vorlesen()); if (vorlesen()) EAF.sprich("Vorlesen ist an."); liste.zeichnen(); return; }
     if (ev.target.id !== "abmelden") return;
     try { await ruf("abmelden"); } catch (e) { if (e.netz) return; }
     location.reload();
   });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && $("anmelden").hidden) holen(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) return; if (tonAn && (!wach || wach.released)) hell(); if ($("anmelden").hidden) holen(); });
   $("hilfe").innerHTML = HILFE.anmelden;
   starten();
 })();

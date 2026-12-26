@@ -19,9 +19,10 @@ from aiohttp import web
 from homeassistant.components.http import KEY_HASS, HomeAssistantView
 from homeassistant.core import HomeAssistant
 
+from . import monitor_seite
 from .const import DOMAIN, VERSION
 from .ws import zentrale
-from .zentrale import Fehler, Zentrale
+from .zentrale import Fehler, Zentrale, Zugriff
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -39,7 +40,13 @@ KOPF = {
     "X-Frame-Options": "DENY",
     "X-Robots-Tag": "noindex, nofollow",
 }
-_ARTEN = {"seite.js": "text/javascript", "seite.css": "text/css", "symbol.png": "image/png"}
+_ARTEN = {
+    "seite.js": "text/javascript",
+    "seite.css": "text/css",
+    "monitor.js": "text/javascript",
+    "monitor.css": "text/css",
+    "symbol.png": "image/png",
+}
 
 
 class Bremse:
@@ -75,7 +82,11 @@ class Bremse:
 
 def _dateien() -> dict[str, bytes]:
     ordner = Path(__file__).parent / "extern"
-    aus = {name: (ordner / name).read_bytes() for name in ("seite.html", "seite.js", "seite.css")}
+    aus = {
+        name: (ordner / name).read_bytes()
+        for name in ("seite.html", "monitor.html", *_ARTEN)
+        if name != "symbol.png"
+    }
     aus["symbol.png"] = (Path(__file__).parent / "brand" / "icon.png").read_bytes()
     return aus
 
@@ -147,8 +158,8 @@ class ApiView(HomeAssistantView):
             return self._antwort(
                 {"fehler": "Die EAFüSt ist gerade nicht erreichbar"}, HTTPStatus.SERVICE_UNAVAILABLE
             )
-        einheit = z.einheit_zum_link(link) if len(link) < 100 else None
-        if einheit is None:
+        wer = z.zugriff(link) if len(link) < 100 else None
+        if wer is None:
             await asyncio.sleep(0.5)
             return self._antwort(
                 {
@@ -158,28 +169,30 @@ class ApiView(HomeAssistantView):
                 HTTPStatus.NOT_FOUND,
             )
         if aktion == "anmelden":
-            return await self._anmelden(request, z, einheit, link, daten)
+            return await self._anmelden(request, z, wer, link, daten)
         schluessel = request.cookies.get(COOKIE)
-        if not z.sitzung_pruefen(einheit, schluessel):
+        if not z.sitzung_pruefen(wer, schluessel):
             return self._antwort({"fehler": "Bitte anmelden", "anmelden": True}, HTTPStatus.UNAUTHORIZED)
         if aktion == "daten":
-            stand = z.fuer_extern(einheit)
+            stand = z.fuer_extern(wer)
             if daten.get("summe") == stand["summe"]:
                 return self._antwort({"unveraendert": True})
             return self._antwort(stand)
+        if aktion in ("melden", "bild_loeschen") and wer.lesen:
+            return self._antwort({"fehler": "Über diesen Link lässt sich nichts melden"}, HTTPStatus.CONFLICT)
         if aktion == "melden":
-            return self._melden(z, einheit, daten)
+            return self._melden(z, wer, daten)
         if aktion == "bild_loeschen":
             try:
                 await z.bild_loeschen(
                     str(daten.get("einsatz"))[:64],
                     str(daten.get("bild"))[:64],
-                    f"{einheit['name']} (extern)",
-                    einheit=einheit["id"],
+                    f"{wer.einheit['name']} (extern)",
+                    einheit=wer.einheit["id"],
                 )
             except Fehler as err:
                 return self._antwort({"fehler": str(err)}, HTTPStatus.CONFLICT)
-            return self._antwort(z.fuer_extern(einheit))
+            return self._antwort(z.fuer_extern(wer))
         if aktion == "abmelden":
             z.sitzung_beenden(schluessel)
             antwort = self._antwort({"ok": True})
@@ -188,7 +201,7 @@ class ApiView(HomeAssistantView):
         return self._antwort({"fehler": "Unbekannt"}, HTTPStatus.NOT_FOUND)
 
     async def _anmelden(
-        self, request: web.Request, z: Zentrale, einheit: dict[str, Any], link: str, daten: dict[str, Any]
+        self, request: web.Request, z: Zentrale, wer: Zugriff, link: str, daten: dict[str, Any]
     ) -> web.Response:
         adresse = request.remote or "?"
         if warten := self._bremse.wartezeit(link, adresse):
@@ -199,14 +212,16 @@ class ApiView(HomeAssistantView):
         passwort = daten.get("passwort")
         # Schon vor der Prüfung zählen, sonst ließe sich gleichzeitig beliebig oft raten.
         self._bremse.fehler(link, adresse)
-        if not isinstance(passwort, str) or not await z.passwort_stimmt(einheit, passwort):
-            _LOGGER.warning("Falsches Passwort auf der externen Seite „%s“ von %s", einheit["name"], adresse)
+        if not isinstance(passwort, str) or not await z.passwort_stimmt(wer, passwort):
+            _LOGGER.warning(
+                "Falsches Passwort auf der externen Seite „%s“ von %s", wer.einheit["name"], adresse
+            )
             return self._antwort({"fehler": "Das Passwort stimmt nicht"}, HTTPStatus.FORBIDDEN)
         self._bremse.erfolg(link, adresse)
         antwort = self._antwort({"ok": True})
         antwort.set_cookie(
             COOKIE,
-            z.sitzung_beginnen(einheit),
+            z.sitzung_beginnen(wer),
             path=f"/api/{DOMAIN}/{link}",
             max_age=72 * 3600,
             httponly=True,
@@ -215,7 +230,9 @@ class ApiView(HomeAssistantView):
         )
         return antwort
 
-    def _melden(self, z: Zentrale, einheit: dict[str, Any], daten: dict[str, Any]) -> web.Response:
+    def _melden(self, z: Zentrale, wer: Zugriff, daten: dict[str, Any]) -> web.Response:
+        einheit = wer.einheit
+
         def text(name: str, laenge: int) -> str | None:
             wert = daten.get(name)
             return wert[:laenge] if isinstance(wert, str) and wert else None
@@ -241,7 +258,7 @@ class ApiView(HomeAssistantView):
             )
         except Fehler as err:
             return self._antwort({"fehler": str(err)}, HTTPStatus.CONFLICT)
-        return self._antwort(z.fuer_extern(einheit))
+        return self._antwort(z.fuer_extern(wer))
 
 
 async def anmelden(hass: HomeAssistant) -> None:
@@ -250,3 +267,4 @@ async def anmelden(hass: HomeAssistant) -> None:
     hass.http.register_view(SeiteView(dateien))
     hass.http.register_view(DateiView(dateien))
     hass.http.register_view(ApiView())
+    monitor_seite.anmelden(hass, dateien)

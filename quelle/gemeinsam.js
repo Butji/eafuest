@@ -11,7 +11,8 @@ const EAF = (() => {
   const tag = (t) => { const d = new Date(t); return `${zwei(d.getDate())}.${zwei(d.getMonth() + 1)}.`; };
   const wann = (t) => (!t ? "" : new Date(t).toDateString() === new Date().toDateString() ? uhr(t) : `${tag(t)} ${uhr(t)}`);
   const id = () => Date.now().toString(36) + Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(36)).join("");
-  const navi = (adresse) => "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(adresse);
+  // Einen von Hand gesetzten Pin genau anfahren, sonst zählt die Adresse.
+  const navi = (adresse, geo) => "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(geo && (geo.art === "pin" || !adresse) ? `${geo.lat},${geo.lon}` : adresse);
   const lesen = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } };
   const merken = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ohne Speicher weiter */ } };
   const marke = (s, klein) => `<b class="marke s${s === FERTIG ? "f" : s ?? "n"}${klein ? " klein" : ""}">${s === FERTIG ? "✓" : s ?? "–"}</b>`;
@@ -205,7 +206,8 @@ const EAF = (() => {
       const alt = this.d; this.d = d;
       const offen = d.einsaetze.filter((e) => e.status !== FERTIG), neu = offen.filter((e) => !this.gesehen.has(e.id));
       if (!alt && offen.length === 1) this.auf.add(offen[0].id);
-      if (alt && neu.some((e) => !alt.einsaetze.some((x) => x.id === e.id))) signal(2);
+      const dazu = alt ? neu.filter((e) => !alt.einsaetze.some((x) => x.id === e.id)) : [];
+      if (dazu.length) { signal(this.o.ansagen ? 4 : 2); if (this.o.ansagen) this.o.ansagen(dazu); }
       const ids = new Set(d.einsaetze.map((e) => e.id));
       for (const g of [...this.gesehen]) if (!ids.has(g)) this.gesehen.delete(g);
       this.zeichnen();
@@ -224,6 +226,7 @@ const EAF = (() => {
     klick(ev) {
       if (ev.target.closest("dialog")) return;
       const b = ev.target.closest("button, [data-auf]"); if (!b || !this.d) return;
+      if (this.d.lesen && b.dataset.auf === undefined && b.dataset.bild === undefined) return;
       const box = b.closest("[data-e]"), e = box && this.ausgang.auf(this.d).einsaetze.find((x) => x.id === box.dataset.e);
       if (b.dataset.auf !== undefined && e) {
         if (this.auf.has(e.id)) this.auf.delete(e.id); else this.auf.add(e.id);
@@ -232,7 +235,7 @@ const EAF = (() => {
       else if (b.dataset.s !== undefined) this.status(Number(b.dataset.s), e);
       else if (b.dataset.r !== undefined && e) { const t = this.d.rueckmeldungen[Number(b.dataset.r)]; this.ausgang.dazu({ einsatz: e.id, text: t }); this.hinweis("Rückmeldung: " + t); }
       else if (b.dataset.foto !== undefined && e) this.foto(e, b.dataset.foto === "kamera");
-      else if (b.dataset.bild !== undefined && e) { const x = [...(e.bilder || []), ...this.bilder.zu(e.id)].find((y) => y.id === b.dataset.bild.split("/")[1]); if (x) bildGross(this.w, x, e.id, this.o.bildUrl, x.lokal || (x.e !== undefined && x.e !== this.o.einheit) ? null : (y) => this.o.bildWeg(e.id, y.id).then(() => this.hinweis("Bild gelöscht"), (f) => this.hinweis(f.message, true))); }
+      else if (b.dataset.bild !== undefined && e) { const x = [...(e.bilder || []), ...this.bilder.zu(e.id)].find((y) => y.id === b.dataset.bild.split("/")[1]); if (x) bildGross(this.w, x, e.id, this.o.bildUrl, x.lokal || this.d.lesen || (x.e !== undefined && x.e !== this.o.einheit) ? null : (y) => this.o.bildWeg(e.id, y.id).then(() => this.hinweis("Bild gelöscht"), (f) => this.hinweis(f.message, true))); }
       else if (b.dataset.einheitstatus !== undefined) this.einheitStatus();
     }
     async einheitStatus() {
@@ -243,18 +246,18 @@ const EAF = (() => {
       return `<div class="tasten">${welche.map((s) => `<button class="taste s${s}${an === s ? " an" : ""}" ${attr}="${s}" aria-label="Status ${s} ${STATUS[s]}"><b>${s}</b><small>${KURZ[s]}</small></button>`).join("")}</div>`;
     }
     einsatz(e, rueck) {
-      const auf = this.auf.has(e.id), f = e.status === FERTIG, wartet = this.wartet(e), nein = e.antwort === "nein" && !f, neu = wartet || (!nein && !this.gesehen.has(e.id) && e.status == null);
+      const lesen = this.d.lesen, auf = this.auf.has(e.id), f = e.status === FERTIG, wartet = this.wartet(e), nein = e.antwort === "nein" && !f, neu = wartet || (!nein && !this.gesehen.has(e.id) && e.status == null);
       const letzte = [...e.verlauf].reverse().find((v) => v.art === "hinweis" || v.art === "rueckmeldung");
-      const antwort = wartet ? `<div class="antwort"><b>Bitte antworten</b><div class="reihe"><button class="gruen" data-antwort="ja">Verstanden</button><button class="s3" data-antwort="drei">Verstanden, Status 3</button><button class="rot" data-antwort="nein">Nicht möglich</button></div></div>` : nein ? `<div class="antwort leise">Als nicht möglich gemeldet. <button data-antwort="ja">Doch übernehmen</button></div>` : "";
+      const antwort = lesen ? (wartet ? '<div class="antwort leise">Der Einheitsführer hat noch nicht geantwortet.</div>' : nein ? '<div class="antwort leise">Als nicht möglich gemeldet.</div>' : "") : wartet ? `<div class="antwort"><b>Bitte antworten</b><div class="reihe"><button class="gruen" data-antwort="ja">Verstanden</button><button class="s3" data-antwort="drei">Verstanden, Status 3</button><button class="rot" data-antwort="nein">Nicht möglich</button></div></div>` : nein ? `<div class="antwort leise">Als nicht möglich gemeldet. <button data-antwort="ja">Doch übernehmen</button></div>` : "";
       return `<button class="kopf" data-auf aria-expanded="${auf}">${nein ? '<b class="marke s6">✗</b>' : marke(e.status)}<span class="was"><strong>${neu ? '<i class="neumarke">NEU</i> ' : ""}${esc(e.stichwort)}</strong><span>${esc(e.adresse || "Keine Adresse")}</span>${!auf && letzte ? `<small>${letzte.art === "hinweis" ? "EAFüSt: " : ""}${esc(letzte.text)}</small>` : ""}</span><span class="zeit">${wann(e.zeit)}</span></button>${antwort}`
         + (!auf ? "" : `<div class="rumpf">
           ${e.text ? `<p class="text">${esc(e.text)}</p>` : ""}
           <dl>${[["Art", e.beschreibung], ["Objekt", e.objekt], ["Nummer", e.nummer], ["Weitere Kräfte", (e.weitere || []).join(", ")]].filter((x) => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
-          ${e.adresse ? `<a class="navi" href="${esc(navi(e.adresse))}" target="_blank" rel="noopener noreferrer">Navigation starten</a>` : ""}
-          ${f ? '<p class="leise">Dieser Einsatz ist beendet.</p>' : wartet || nein ? "" : `<h3>Status</h3>${this.tasten([3, 4, 1, 2, 5, 6, 0], e.status)}
+          ${e.adresse || e.geo ? `<a class="navi" href="${esc(navi(e.adresse, e.geo))}" target="_blank" rel="noopener noreferrer">Navigation starten</a>` : ""}
+          ${f ? '<p class="leise">Dieser Einsatz ist beendet.</p>' : lesen ? (e.status == null ? "" : `<p class="leise">Status ${e.status} · ${STATUS[e.status]}</p>`) : wartet || nein ? "" : `<h3>Status</h3>${this.tasten([3, 4, 1, 2, 5, 6, 0], e.status)}
           <h3>Rückmeldung</h3><form class="frei"><input data-frei="${esc(e.id)}" maxlength="1000" placeholder="Eigene Rückmeldung" aria-label="Eigene Rückmeldung" autocomplete="off"><button class="blau">Senden</button></form>
           <div class="rueck">${rueck.map((r, i) => `<button data-r="${i}">${esc(r)}</button>`).join("")}</div>`}
-          ${this.bilder && (!nein || (e.bilder || []).length) ? `<h3>Bilder</h3>${f || nein ? "" : '<div class="fotos"><button class="blau" data-foto="kamera">Foto aufnehmen</button><button data-foto="galerie">Aus Galerie</button></div>'}${bildListe([...(e.bilder || []), ...this.bilder.zu(e.id)], e.id, this.o.bildVon)}` : ""}
+          ${this.bilder && ((!nein && !lesen) || (e.bilder || []).length) ? `<h3>Bilder</h3>${f || nein || lesen ? "" : '<div class="fotos"><button class="blau" data-foto="kamera">Foto aufnehmen</button><button data-foto="galerie">Aus Galerie</button></div>'}${bildListe([...(e.bilder || []), ...this.bilder.zu(e.id)], e.id, this.o.bildVon)}` : ""}
           ${e.verlauf.length ? `<h3>Verlauf</h3><ul class="verlauf">${[...e.verlauf].sort((a, b) => Date.parse(b.t) - Date.parse(a.t)).map(zeile).join("")}</ul>` : ""}
         </div>`);
     }
@@ -263,7 +266,7 @@ const EAF = (() => {
       const d = this.ausgang.auf(this.d);
       d.einsaetze = [...d.einsaetze].sort((a, b) => this.wartet(b) - this.wartet(a)); // Unbeantwortetes nach oben
       const h = d.einheit, sw = h.sprechwunsch, offen = d.einsaetze.filter((e) => e.status !== FERTIG), fertig = d.einsaetze.filter((e) => e.status === FERTIG);
-      const oben = `${this.o.oben ? this.o.oben(d) : ""}<div class="meins"><button class="einheit" data-einheitstatus>${marke(h.status)}<span><strong>${esc(h.name)}</strong><span>${STATUS[h.status] || ""}</span></span><span class="aendern">Status ändern</span></button>${sw ? `<p class="wunsch${sw.status === 0 ? " dringend" : ""}">${STATUS[sw.status]} gemeldet ${wann(sw.zeit)}</p>` : ""}</div>`;
+      const oben = `${this.o.oben ? this.o.oben(d) : ""}<div class="meins"><${d.lesen ? "div" : "button"} class="einheit" data-einheitstatus>${marke(h.status)}<span><strong>${esc(h.name)}</strong><span>${STATUS[h.status] || ""}</span></span>${d.lesen ? '<span class="leise">Nur Anzeige</span></div>' : '<span class="aendern">Status ändern</span></button>'}${sw ? `<p class="wunsch${sw.status === 0 ? " dringend" : ""}">${STATUS[sw.status]} gemeldet ${wann(sw.zeit)}</p>` : ""}</div>`;
       const o = this.w.querySelector(".oben"); if (this.oh !== oben) { this.oh = oben; o.innerHTML = oben; }
       const l = this.w.querySelector(".liste"), soll = [...offen, ...fertig];
       if (!soll.length) { l.innerHTML = `<p class="leer">Zurzeit ist kein Einsatz zugewiesen. Neue Einsätze erscheinen hier von selbst.</p>`; return; }
@@ -301,5 +304,14 @@ const EAF = (() => {
       }
     } catch (e) { /* ohne Ton weiter */ }
   }
-  return { STATUS, KURZ, FERTIG, esc, uhr, wann, id, navi, lesen, merken, marke, frage, daneben, signal, waehlen, verkleinern, bildListe, bilderFuellen, bildGross, /*LISTE>*/ Liste, /*<LISTE*/ };
+  /*TON>*/
+  // Vorlesen mit der Stimme des Geräts. Text kommt fertig von der EAFüSt.
+  function sprich(text) {
+    try {
+      const u = new SpeechSynthesisUtterance(text), v = speechSynthesis.getVoices().find((x) => x.lang.toLowerCase().startsWith("de"));
+      u.lang = "de-DE"; u.rate = 0.95; if (v) u.voice = v; speechSynthesis.cancel(); speechSynthesis.speak(u);
+    } catch (e) { /* ohne Stimme weiter */ }
+  }
+  /*<TON*/
+  return { STATUS, KURZ, FERTIG, esc, uhr, wann, id, navi, lesen, merken, marke, frage, daneben, signal, waehlen, verkleinern, bildListe, bilderFuellen, bildGross, /*TON>*/ sprich, /*<TON*/ /*LISTE>*/ Liste, /*<LISTE*/ };
 })();

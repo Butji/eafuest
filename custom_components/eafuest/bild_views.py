@@ -11,10 +11,10 @@ from homeassistant.components.http import KEY_HASS, HomeAssistantView
 from homeassistant.core import HomeAssistant
 
 from .bilder import MAX_DATEI
-from .const import ART_EXTERN, DOMAIN
+from .const import ART_BF, ART_EXTERN, DOMAIN
 from .extern_seite import COOKIE, KOPF
 from .ws import zentrale
-from .zentrale import Fehler, Zentrale
+from .zentrale import Fehler, Zentrale, Zugriff
 
 _ARTEN = {"image/jpeg", "image/png", "image/webp"}
 _BILD_KOPF = {
@@ -81,7 +81,7 @@ class HaHochladenView(HomeAssistantView):
         einheit = request.query.get("einheit") or None
         if not z.ist_dispo(benutzer):
             wer = z.einheit_oder_nichts(einheit or "")
-            if wer is None or wer["art"] == ART_EXTERN:
+            if wer is None or wer["art"] in (ART_BF, ART_EXTERN):
                 return _fehler("Bilder ohne Einheit legt nur die EAFüSt ab", HTTPStatus.FORBIDDEN)
         antwort = await _aufnehmen(request, z, einsatz, benutzer.name or "HA", einheit, False)
         return antwort if isinstance(antwort, web.Response) else self.json(antwort)
@@ -100,12 +100,12 @@ class HaBildView(HomeAssistantView):
         return await _ausliefern(z, einsatz, bild, groesse)
 
 
-def _angemeldet(request: web.Request, link: str) -> tuple[Zentrale, dict[str, Any]] | None:
+def _angemeldet(request: web.Request, link: str) -> tuple[Zentrale, Zugriff] | None:
     z = zentrale(request.app[KEY_HASS])
-    einheit = z.einheit_zum_link(link) if z and len(link) < 100 else None
-    if z is None or einheit is None or not z.sitzung_pruefen(einheit, request.cookies.get(COOKIE)):
+    wer = z.zugriff(link) if z and len(link) < 100 else None
+    if z is None or wer is None or not z.sitzung_pruefen(wer, request.cookies.get(COOKIE)):
         return None
-    return z, einheit
+    return z, wer
 
 
 class ExternHochladenView(HomeAssistantView):
@@ -121,15 +121,18 @@ class ExternHochladenView(HomeAssistantView):
         # Den eigenen Kopf kann keine fremde Seite mitschicken.
         if request.headers.get("X-EAFueSt") != "1":
             return _fehler("Anfrage nicht lesbar", HTTPStatus.BAD_REQUEST)
-        if (wer := _angemeldet(request, link)) is None:
+        if (da := _angemeldet(request, link)) is None:
             return web.json_response(
                 {"fehler": "Bitte anmelden", "anmelden": True}, status=HTTPStatus.UNAUTHORIZED, headers=KOPF
             )
-        z, einheit = wer
+        z, wer = da
+        if wer.lesen:
+            return _fehler("Über diesen Link lassen sich keine Bilder hochladen", HTTPStatus.CONFLICT)
+        einheit = wer.einheit
         antwort = await _aufnehmen(request, z, einsatz, f"{einheit['name']} (extern)", einheit["id"], True)
         if isinstance(antwort, web.Response):
             return antwort
-        return web.json_response(z.fuer_extern(einheit), headers=KOPF)
+        return web.json_response(z.fuer_extern(wer), headers=KOPF)
 
 
 class ExternBildView(HomeAssistantView):
@@ -144,10 +147,10 @@ class ExternBildView(HomeAssistantView):
         self, request: web.Request, link: str, einsatz: str, bild: str, groesse: str
     ) -> web.StreamResponse:
         """Bild ausliefern, wenn die Einheit es selbst aufgenommen hat."""
-        if (wer := _angemeldet(request, link)) is None:
+        if (da := _angemeldet(request, link)) is None:
             return _fehler("Bitte anmelden", HTTPStatus.UNAUTHORIZED)
-        z, einheit = wer
-        if not z.eigenes_bild(einsatz, bild, einheit["id"]):
+        z, wer = da
+        if not z.eigenes_bild(einsatz, bild, wer.einheit["id"]):
             return _fehler("Dieses Bild gibt es nicht mehr", HTTPStatus.NOT_FOUND)
         return await _ausliefern(z, einsatz, bild, groesse)
 

@@ -5,6 +5,8 @@ main { max-width: 760px; margin: 0 auto; padding: 12px max(12px, env(safe-area-i
 #anmelden { max-width: 420px; margin: 8vh auto 0; background: var(--eaf-karte); border-radius: 24px; padding: 24px; display: grid; gap: 12px; }
 #anmelden h1 { margin: 0; font-size: 26px; } #anmelden p { margin: 0; } #anmelden label { font-weight: 600; } #anmelden .zeigen { display: flex; gap: 10px; align-items: center; font-weight: 400; min-height: 40px; } #anmelden .zeigen input { width: 22px; height: 22px; min-height: 0; }
 #fehler { background: #c62828; color: #fff; border-radius: 12px; padding: 10px 14px; }
-.leiste { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; color: var(--eaf-leise); font-size: 14px; } .leiste .weg { background: #c62828; color: #fff; border-radius: 10px; padding: 4px 10px; } .eaf .leiste button { min-height: 40px; padding: 6px 12px; font-size: 14px; }
+.leiste { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; color: var(--eaf-leise); font-size: 14px; } .leiste .weg { background: #c62828; color: #fff; border-radius: 10px; padding: 4px 10px; } .eaf .leiste button { min-height: 40px; padding: 6px 12px; font-size: 14px; } .leiste .rechts { display: flex; gap: 8px; }
+.uebung { margin: 0 0 10px; padding: 10px 16px; border-radius: 14px; background: #ffc400; color: #1b1d21; text-align: center; font-size: 18px; } .uebung.halt { background: #c62828; color: #fff; padding: 18px 16px; font-size: 20px; }
+.eaf .ton { width: 100%; min-height: 64px; margin-bottom: 10px; background: #1565c0; color: #fff; font-weight: 600; }
 #lade { text-align: center; color: var(--eaf-leise); padding-top: 20vh; }
 [hidden] { display: none !important; }

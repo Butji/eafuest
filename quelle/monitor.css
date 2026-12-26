@@ -1,0 +1,34 @@
+/* Ansicht für 1920×1080 aus mehreren Metern Entfernung. Alle Maße hängen an der Bildschirmgröße. */
+:root { font-size: min(1.0417vw, 1.852vh); --rot: #d32f2f; --gruen: #2e7d32; --blau: #1565c0; --gelb: #b26a00; --grau: #5b626b; --lila: #ad1457; --grund: #0e1116; --flaeche: #1b2027; --leise: #aab3bf; }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--grund); color: #f3f5f7; font: 1.4rem/1.25 "Segoe UI", system-ui, Roboto, sans-serif; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+header { display: flex; align-items: center; gap: 2rem; padding: .7rem 1.4rem; background: #12304f; }
+body.bf header { background: #ffc400; color: #15181c; }
+h1 { font-size: 2.3rem; line-height: 1.1; }
+#zahlen { flex: 1; display: flex; gap: 1.6rem; font-size: 1.5rem; } #zahlen b { font-size: 2.1rem; font-variant-numeric: tabular-nums; }
+#uhr { text-align: right; } #uhr b { font-size: 2.9rem; line-height: 1; font-variant-numeric: tabular-nums; display: block; } #uhr span { font-size: 1.1rem; }
+main { display: grid; min-height: 0; gap: 1rem; padding: 1rem 1.4rem; grid-template: minmax(0, 1fr) auto / minmax(0, 1.12fr) minmax(0, 1fr); grid-template-areas: "liste karte" "liste einheiten"; }
+#liste { grid-area: liste; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: .8rem; } #karte { grid-area: karte; } #einheiten { grid-area: einheiten; } #gross { grid-area: gross; }
+.e { background: var(--flaeche); border-radius: 1rem; padding: .85rem 1.1rem; display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto; gap: .2rem 1.1rem; border-left: .55rem solid var(--grau); }
+.nr { display: flex; align-items: center; justify-content: center; width: 4rem; height: 4rem; border-radius: 50%; font-size: 2.1rem; font-weight: 700; background: var(--grau); color: #fff; }
+.e.neu { border-color: var(--rot); } .neu .nr, .pin.neu { background: var(--rot); } .e.zugewiesen { border-color: var(--blau); } .zugewiesen .nr, .pin.zugewiesen { background: var(--blau); } .e.anfahrt { border-color: var(--gelb); } .anfahrt .nr, .pin.anfahrt { background: var(--gelb); } .e.vor_ort { border-color: var(--gruen); } .vor_ort .nr, .pin.vor_ort { background: var(--gruen); }
+.e h2 { font-size: 2rem; line-height: 1.15; overflow-wrap: anywhere; } .e p { font-size: 1.55rem; color: #dfe4ea; overflow-wrap: anywhere; } .e .zeit { text-align: right; color: var(--leise); font-size: 1.35rem; white-space: nowrap; } .e .zeit b { display: block; color: #f3f5f7; font-size: 1.7rem; font-variant-numeric: tabular-nums; }
+.chips { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .35rem; } .chip { display: inline-flex; align-items: center; gap: .55rem; background: #2b323b; border-radius: .6rem; padding: .25rem .9rem .25rem .3rem; font-size: 1.45rem; } .chip.leer { padding-left: .9rem; background: var(--rot); }
+.st { font-style: normal; display: inline-flex; align-items: center; justify-content: center; min-width: 2.2rem; height: 2.2rem; border-radius: .5rem; font-weight: 700; background: var(--grau); color: #fff; }
+.s1, .s2 { background: var(--gruen); } .s3 { background: var(--gelb); } .s4 { background: var(--rot); } .s5 { background: var(--blau); } .s0 { background: var(--lila); }
+.leer-text { margin: auto; text-align: center; color: var(--leise); font-size: 2rem; } #seite { color: var(--leise); text-align: right; font-size: 1.3rem; margin-top: auto; }
+#karte { position: relative; border-radius: 1rem; overflow: hidden; background: #dfe3e8; min-height: 0; } #grund { position: absolute; inset: 0; } #ohnekarte { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #40464e; }
+.pin { width: 2.9rem; height: 2.9rem; border-radius: 50% 50% 50% 0; border: .2rem solid #fff; box-shadow: 0 .2rem .7rem rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 1.5rem; }
+#einheiten { display: grid; grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr)); gap: .55rem; } .u { display: flex; align-items: center; gap: .7rem; background: var(--flaeche); border-radius: .7rem; padding: .4rem .7rem; min-width: 0; } .u .st { font-size: 1.5rem; min-width: 2.5rem; height: 2.5rem; } .u span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .u small { display: block; color: var(--leise); font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; }
+footer { background: var(--rot); padding: .5rem 1.4rem; font-size: 1.6rem; font-weight: 600; } footer.halt { background: #ffc400; color: #15181c; }
+/* Neuer Alarm: Einsatz groß, Karte rechts daneben */
+body.gross main { grid-template: minmax(0, 1fr) / minmax(0, 1.35fr) minmax(0, 1fr); grid-template-areas: "gross karte"; } body.gross #liste, body.gross #einheiten { display: none; }
+#gross { display: flex; flex-direction: column; justify-content: center; gap: 1.3rem; background: #a31515; border-radius: 1rem; padding: 2rem 2.4rem; min-height: 0; overflow: hidden; } #gross .art { font-size: 2.2rem; font-weight: 700; letter-spacing: .06em; } #gross h2 { font-size: 5rem; line-height: 1.05; overflow-wrap: anywhere; } #gross h2.lang { font-size: 3.6rem; } #gross .adresse { font-size: 3.1rem; font-weight: 600; line-height: 1.12; } #gross .text { font-size: 2rem; line-height: 1.3; max-height: 10.4rem; overflow: hidden; white-space: pre-wrap; } #gross .chips { gap: .8rem; } #gross .chip { font-size: 2.5rem; background: rgba(0, 0, 0, .32); padding: .35rem 1.3rem; border-radius: .8rem; } body.bf #gross { box-shadow: inset 0 0 0 .7rem #ffc400; }
+/* Echter Alarm geht immer vor */
+#echt { position: fixed; inset: 0; background: #b00000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2rem; text-align: center; padding: 3rem; z-index: 9; } #echt b { font-size: 6.5rem; line-height: 1; } #echt h2 { font-size: 4.6rem; line-height: 1.1; } #echt p { font-size: 3.4rem; } #echt small { font-size: 1.9rem; }
+#weg { position: fixed; left: 50%; bottom: 2rem; transform: translateX(-50%); background: var(--rot); padding: .8rem 2rem; border-radius: 1rem; font-size: 1.8rem; z-index: 8; }
+/* das Nötigste für MapLibre, dessen Stylesheet nicht mitgeladen wird */
+.maplibregl-map { overflow: hidden; position: relative; } .maplibregl-canvas-container, .maplibregl-canvas { position: absolute; left: 0; top: 0; } .maplibregl-marker { position: absolute; top: 0; left: 0; will-change: transform; } .maplibregl-control-container { display: none; }
+#quelle { position: absolute; right: 0; bottom: 0; background: rgba(255, 255, 255, .8); color: #333; font-size: .85rem; padding: .1rem .5rem; }

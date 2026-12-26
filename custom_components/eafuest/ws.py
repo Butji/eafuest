@@ -15,7 +15,7 @@ from homeassistant.components.websocket_api import ActiveConnection
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 
-from .const import ART_EXTERN, CONF_ADRESSE, DOMAIN
+from .const import ART_BF, ART_EXTERN, CONF_ADRESSE, DOMAIN
 from .postfach import AnmeldungFehlgeschlagen, PostfachFehler
 from .protokoll import KeinProtokoll
 from .zentrale import Zentrale
@@ -60,6 +60,9 @@ def _befehl(schema: dict[Any, Any], *, dispo: bool = False) -> Callable[[_Antwor
     return huelle
 
 
+_PLAN = vol.Any(None, vol.Schema({vol.Optional("zeit"): vol.Any(None, vol.All(str, vol.Length(max=40)))}))
+
+
 def _wer(verbindung: ActiveConnection) -> str:
     return verbindung.user.name or "HA"
 
@@ -100,8 +103,8 @@ async def _melden(
 ) -> None:
     if not z.ist_dispo(verbindung.user):
         einheit = next((e for e in z.daten["einheiten"] if e["id"] == msg["einheit"]), None)
-        if einheit and einheit["art"] == ART_EXTERN:
-            raise HomeAssistantError("Für externe Einheiten meldet nur die EAFüSt")
+        if einheit and einheit["art"] in (ART_EXTERN, ART_BF):
+            raise HomeAssistantError("Für diese Einheit meldet nur die EAFüSt")
     z.melden(
         msg["einheit"],
         _wer(verbindung),
@@ -115,21 +118,26 @@ async def _melden(
         vol.Required("type"): "eafuest/zuweisen",
         vol.Required("einsatz"): _ID,
         vol.Required("einheiten"): vol.All([_ID], vol.Length(max=100)),
+        vol.Optional("durchsage"): vol.Any(None, bool),
     },
     dispo=True,
 )
 async def _zuweisen(
     hass: HomeAssistant, z: Zentrale, verbindung: ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    z.zuweisen(msg["einsatz"], msg["einheiten"], _wer(verbindung))
+    z.zuweisen(msg["einsatz"], msg["einheiten"], _wer(verbindung), msg.get("durchsage"))
 
 
 @_befehl(
     {
         vol.Required("type"): "eafuest/einsatz",
-        vol.Required("aktion"): vol.In(["neu", "aendern", "erledigt", "oeffnen", "loeschen"]),
+        vol.Required("aktion"): vol.In(["neu", "aendern", "alarmieren", "erledigt", "oeffnen", "loeschen"]),
         vol.Optional("einsatz"): _ID,
         vol.Optional("werte", default=dict): dict,
+        vol.Optional("bf", default=False): bool,
+        vol.Optional("einheiten"): vol.All([_ID], vol.Length(max=100)),
+        vol.Optional("plan"): _PLAN,
+        vol.Optional("durchsage"): vol.Any(None, bool),
     },
     dispo=True,
 )
@@ -138,11 +146,28 @@ async def _einsatz(
 ) -> Any:
     wer, aktion = _wer(verbindung), msg["aktion"]
     if aktion == "neu":
-        return {"id": z.einsatz_von_hand(msg["werte"], wer)["id"]}
+        e = z.einsatz_von_hand(
+            msg["werte"],
+            wer,
+            bf=msg["bf"],
+            einheiten=msg.get("einheiten", ()),
+            plan=msg.get("plan"),
+            durchsage=msg.get("durchsage"),
+        )
+        return {"id": e["id"]}
     if "einsatz" not in msg:
         raise HomeAssistantError("Einsatz fehlt")
     if aktion == "aendern":
-        z.einsatz_aendern(msg["einsatz"], msg["werte"], wer)
+        z.einsatz_aendern(
+            msg["einsatz"],
+            msg["werte"],
+            wer,
+            einheiten=msg.get("einheiten"),
+            plan=msg.get("plan"),
+            durchsage=msg.get("durchsage"),
+        )
+    elif aktion == "alarmieren":
+        z.alarmieren(msg["einsatz"], wer)
     elif aktion == "loeschen":
         z.loeschen(msg["einsatz"])
     else:
@@ -214,6 +239,7 @@ async def _quittieren(
         vol.Optional("name"): _TEXT,
         vol.Optional("art"): str,
         vol.Optional("geraet"): _TEXT,
+        vol.Optional("info"): _TEXT,
     },
     dispo=True,
 )
@@ -221,11 +247,11 @@ async def _einheit(
     hass: HomeAssistant, z: Zentrale, verbindung: ActiveConnection, msg: dict[str, Any]
 ) -> Any:
     if msg["aktion"] == "anlegen":
-        return {"id": z.einheit_anlegen(msg.get("name", ""), msg.get("art", ART_EXTERN))}
+        return {"id": z.einheit_anlegen(msg.get("name", ""), msg.get("art", ART_EXTERN), msg.get("info", ""))}
     if "einheit" not in msg:
         raise HomeAssistantError("Einheit fehlt")
     if msg["aktion"] == "aendern":
-        z.einheit_aendern(msg["einheit"], msg.get("name"), msg.get("art"), msg.get("geraet"))
+        z.einheit_aendern(msg["einheit"], *(msg.get(k) for k in ("name", "art", "geraet", "info")))
     else:
         z.einheit_loeschen(msg["einheit"])
     return None
@@ -235,7 +261,10 @@ async def _einheit(
     {
         vol.Required("type"): "eafuest/zugang",
         vol.Required("einheit"): _ID,
-        vol.Required("aktion"): vol.In(["setzen", "sperren", "zeigen"]),
+        vol.Required("aktion"): vol.In(["setzen", "sperren", "zeigen", "loeschen"]),
+        vol.Optional("lese"): vol.Any(None, _ID),
+        vol.Optional("name"): vol.Any(None, _TEXT),
+        vol.Optional("ohne_passwort", default=False): bool,
         vol.Optional("passwort"): vol.Any(None, str),
         vol.Optional("tage"): vol.Any(None, vol.All(int, vol.Range(min=1, max=3650))),
         vol.Optional("neuer_link", default=False): bool,
@@ -243,20 +272,29 @@ async def _einheit(
     dispo=True,
 )
 async def _zugang(hass: HomeAssistant, z: Zentrale, verbindung: ActiveConnection, msg: dict[str, Any]) -> Any:
-    if msg["aktion"] == "sperren":
-        z.zugang_sperren(msg["einheit"])
+    lese = msg.get("lese")
+    if msg["aktion"] in ("sperren", "loeschen"):
+        z.zugang_sperren(msg["einheit"], lese, loeschen=msg["aktion"] == "loeschen")
         return None
     if msg["aktion"] == "setzen":
-        await z.zugang_setzen(msg["einheit"], msg.get("passwort"), msg.get("tage"), msg["neuer_link"])
-    einheit = next((e for e in z.daten["einheiten"] if e["id"] == msg["einheit"]), None)
-    if einheit is None or not einheit.get("zugang"):
-        raise HomeAssistantError("Für diese Einheit gibt es noch keinen Zugang")
+        zugang = await z.zugang_setzen(
+            msg["einheit"],
+            msg.get("passwort"),
+            msg.get("tage"),
+            msg["neuer_link"],
+            lese=lese,
+            name=msg.get("name"),
+            ohne=msg["ohne_passwort"],
+        )
+    else:
+        zugang = z.zugang_zeigen(msg["einheit"], lese)
     basis = (z.eintrag.options.get(CONF_ADRESSE) or hass.config.external_url or "").rstrip("/")
-    pfad = f"/{DOMAIN}/{einheit['zugang']['token']}"
+    pfad = f"/{DOMAIN}/{zugang['token']}"
     link = f"{basis}{pfad}" if basis else None
     return {
         "link": link,
         "pfad": pfad,
+        "passwort": bool(zugang.get("wert")),
         "qr": await hass.async_add_executor_job(_qr, link) if link else None,
     }
 
@@ -320,11 +358,92 @@ async def _nachlesen(
         raise HomeAssistantError(f"Postfach nicht lesbar: {err}") from err
 
 
+@_befehl(
+    {
+        vol.Required("type"): "eafuest/adresse",
+        vol.Optional("text"): vol.All(str, vol.Length(max=250)),
+        vol.Optional("lat"): vol.All(vol.Coerce(float), vol.Range(min=-90, max=90)),
+        vol.Optional("lon"): vol.All(vol.Coerce(float), vol.Range(min=-180, max=180)),
+    },
+    dispo=True,
+)
+async def _adresse(
+    hass: HomeAssistant, z: Zentrale, verbindung: ActiveConnection, msg: dict[str, Any]
+) -> Any:
+    """Adresse zu Koordinaten oder Punkt zu Adresse."""
+    if text := (msg.get("text") or "").strip():
+        return {"treffer": await z.adressen.suchen(text, z.ortsnamen())}
+    if "lat" not in msg or "lon" not in msg:
+        return {"treffer": []}
+    t = await z.adressen.zu_punkt(msg["lat"], msg["lon"], z.ortsnamen())
+    return {"treffer": [t] if t else []}
+
+
+@_befehl(
+    {
+        vol.Required("type"): "eafuest/monitor",
+        vol.Required("aktion"): vol.In(["auf", "zu", "link"]),
+        vol.Optional("bereich", default="echt"): vol.In(["echt", ART_BF]),
+        vol.Optional("trotzdem", default=False): bool,
+    },
+    dispo=True,
+)
+async def _monitor(
+    hass: HomeAssistant, z: Zentrale, verbindung: ActiveConnection, msg: dict[str, Any]
+) -> Any:
+    if msg["aktion"] == "auf":
+        await z.monitor.auf(msg["bereich"], msg["trotzdem"])
+    elif msg["aktion"] == "zu":
+        await z.monitor.zu()
+    else:
+        link = z.monitor.link()
+        return {"link": link, "vorschau": link.split("?")[0], "port": hass.http.server_port}
+    return None
+
+
+@_befehl(
+    {
+        vol.Required("type"): "eafuest/durchsage",
+        vol.Optional("einsatz"): vol.Any(None, _ID),
+        vol.Optional("text"): vol.Any(None, _TEXT),
+    },
+    dispo=True,
+)
+async def _durchsage(
+    hass: HomeAssistant, z: Zentrale, verbindung: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    z.durchsagen(msg.get("einsatz"), msg.get("text"))
+
+
+@_befehl({vol.Required("type"): "eafuest/einstellungen", vol.Required("werte"): dict}, dispo=True)
+async def _einstellungen(
+    hass: HomeAssistant, z: Zentrale, verbindung: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    z.einstellungen_setzen(msg["werte"], verbindung.user.is_admin)
+
+
+@_befehl(
+    {
+        vol.Required("type"): "eafuest/bf",
+        vol.Required("aktion"): vol.In(["unterbrechen", "fortsetzen", "beenden"]),
+        vol.Optional("loeschen", default=False): bool,
+    },
+    dispo=True,
+)
+async def _bf(hass: HomeAssistant, z: Zentrale, verbindung: ActiveConnection, msg: dict[str, Any]) -> None:
+    if msg["aktion"] == "unterbrechen":
+        z.bf_unterbrechen(f"Von {_wer(verbindung)} unterbrochen")
+    elif msg["aktion"] == "fortsetzen":
+        z.bf_fortsetzen()
+    else:
+        z.bf_beenden(msg["loeschen"], _wer(verbindung))
+
+
 @callback
 def anmelden(hass: HomeAssistant) -> None:
     """Alle Befehle einmalig anmelden."""
     for befehl in (
         _abonnieren, _melden, _zuweisen, _einsatz, _notiz, _quittieren, _erinnern, _testmeldung, _bild_loeschen, _einheit, _zugang,
-        _rueckmeldungen, _archiv, _pdf, _nachlesen,
+        _rueckmeldungen, _archiv, _pdf, _nachlesen, _adresse, _monitor, _durchsage, _einstellungen, _bf,
     ):  # fmt: skip
         websocket_api.async_register_command(hass, befehl)

@@ -1,9 +1,10 @@
 // EAFüSt-Karten für Home Assistant (FF Naila) – erstellt von Claude
-// Karten: eafuest-dispo-card (Einsätze verteilen), eafuest-einheiten-card (Einheiten, Links, Passwörter) in
-// eafuest-leitstelle.js; eafuest-einsaetze-card (Fahrzeug-Tablet) in eafuest-tablet.js. Anleitungen der EAFüSt in eafuest-anleitung.js. Daten kommen aus der Integration „EAFüSt“ (GitHub Butji/eafuest).
+// eafuest-leitstelle.js: eafuest-dispo-card (Einsätze verteilen, mit bereich: bf für den BF-Tag); eafuest-einheiten.js: eafuest-einheiten-card
+// (Einheiten, Links, Einrichtung); eafuest-anlegen.js: Einsatz anlegen mit Karte; eafuest-tablet.js: eafuest-einsaetze-card (Fahrzeug-Tablet);
+// eafuest-anleitung.js: Anleitungen. Daten kommen aus der Integration „EAFüSt“ (GitHub Butji/eafuest).
 // Quelle: Ordner „quelle“ im Repository, zusammengesetzt mit bauen.py.
 (() => {
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 // Gemeinsamer Teil: Einsatzliste einer Einheit mit Status und Rückmeldungen.
 // Wird von bauen.py in die externe Seite und in die Karten für Home Assistant eingesetzt.
 const EAF = (() => {
@@ -17,7 +18,8 @@ const uhr = (t) => { const d = new Date(t); return `${zwei(d.getHours())}:${zwei
 const tag = (t) => { const d = new Date(t); return `${zwei(d.getDate())}.${zwei(d.getMonth() + 1)}.`; };
 const wann = (t) => (!t ? "" : new Date(t).toDateString() === new Date().toDateString() ? uhr(t) : `${tag(t)} ${uhr(t)}`);
 const id = () => Date.now().toString(36) + Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(36)).join("");
-const navi = (adresse) => "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(adresse);
+// Einen von Hand gesetzten Pin genau anfahren, sonst zählt die Adresse.
+const navi = (adresse, geo) => "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(geo && (geo.art === "pin" || !adresse) ? `${geo.lat},${geo.lon}` : adresse);
 const lesen = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } };
 const merken = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ohne Speicher weiter */ } };
 const marke = (s, klein) => `<b class="marke s${s === FERTIG ? "f" : s ?? "n"}${klein ? " klein" : ""}">${s === FERTIG ? "✓" : s ?? "–"}</b>`;
@@ -84,7 +86,7 @@ o.connect(g).connect(ton.destination); o.start(t); o.stop(t + 0.3);
 }
 } catch (e) { /* ohne Ton weiter */ }
 }
-return { STATUS, KURZ, FERTIG, esc, uhr, wann, id, navi, lesen, merken, marke, frage, daneben, signal, waehlen, verkleinern, bildListe, bilderFuellen, bildGross,  };
+return { STATUS, KURZ, FERTIG, esc, uhr, wann, id, navi, lesen, merken, marke, frage, daneben, signal, waehlen, verkleinern, bildListe, bilderFuellen, bildGross,   };
 })();
 const CSS = `.eaf { --rot: #c62828; --gruen: #2e7d32; --blau: #1565c0; --gelb: #b26a00; --grau: #5f6368; --lila: #ad1457; color: var(--eaf-text); font-size: 16px; line-height: 1.4; position: relative; }
 .eaf *, .eaf-fenster * { box-sizing: border-box; }
@@ -136,8 +138,8 @@ const CSS = `.eaf { --rot: #c62828; --gruen: #2e7d32; --blau: #1565c0; --gelb: #
 `;
 const { STATUS, FERTIG, esc, uhr, wann, marke, frage, daneben, lesen, merken, signal } = EAF;
 const nein = (z) => !!z.antwort && z.antwort.art === "nein", wartet = (z) => z.antwort === null && z.status == null; // ohne Feld: Integration vor 0.2
-const ARTEN = { fahrzeug: "Fahrzeuge Naila", ort: "Außenorte", extern: "Externe Kräfte" };
-const STAND = { neu: "Neu", zugewiesen: "Zugewiesen", anfahrt: "Übernommen", vor_ort: "Vor Ort", erledigt: "Erledigt" };
+const ARTEN = { fahrzeug: "Fahrzeuge Naila", ort: "Außenorte", extern: "Externe Kräfte", bf: "Einheiten BF-Tag" };
+const STAND = { geplant: "Geplant", neu: "Neu", zugewiesen: "Zugewiesen", anfahrt: "Übernommen", vor_ort: "Vor Ort", erledigt: "Erledigt" };
 const THEMA = `:host { display: block; --eaf-bg: var(--primary-background-color); --eaf-karte: var(--card-background-color, #1e2126); --eaf-text: var(--primary-text-color); --eaf-leise: var(--secondary-text-color); --eaf-linie: var(--divider-color); --eaf-knopf: color-mix(in srgb, var(--primary-text-color) 11%, var(--card-background-color, #1e2126)); --eaf-feld: color-mix(in srgb, var(--primary-text-color) 7%, var(--card-background-color, #1e2126)); --eaf-link: var(--primary-color); }
 [hidden] { display: none !important; }
 .flaeche { background: var(--eaf-bg); overflow-y: auto; overscroll-behavior: contain; padding: 12px; box-sizing: border-box; }`;
@@ -163,11 +165,11 @@ const d = this.d;
 if (m.art === "alles") this.d = { ...m, einsaetze: new Map(m.einsaetze.map((e) => [e.id, e])) };
 else if (m.art === "ende") { this.wieder = setTimeout(() => this.abo(), 3000); return; }
 else if (!d) return;
-else if (m.art === "hinweis") { this.hoerer.forEach((k) => k.dispoHinweis && k.dispoHinweis(m.text)); return; }
+else if (m.art === "hinweis") { this.hoerer.forEach((k) => k.dispoHinweis && k.dispoHinweis(m.text, m.rot)); return; }
 else if (m.art === "einsatz") {
 const alt = d.einsaetze.get(m.einsatz.id), neu = !alt, abs = m.einsatz.zuweisungen.filter(nein).find((z) => alt && alt.zuweisungen.some((y) => y.e === z.e && !nein(y)));
 if (abs) this.hoerer.forEach((k) => k.absage && k.absage(m.einsatz, abs));
-d.einsaetze.set(m.einsatz.id, m.einsatz); if (neu && m.einsatz.stand === "neu") this.hoerer.forEach((k) => k.eingang && k.eingang(m.einsatz)); }
+d.einsaetze.set(m.einsatz.id, m.einsatz); if ((neu || alt.stand === "geplant") && m.einsatz.stand === "neu") this.hoerer.forEach((k) => k.eingang && k.eingang(m.einsatz)); }
 else if (m.art === "weg") d.einsaetze.delete(m.id);
 else if (m.art === "einheiten") {
 const vorher = new Map(d.einheiten.map((e) => [e.id, e.sprechwunsch]));
@@ -200,6 +202,8 @@ return Promise.race([h.callWS({ type: befehl, ...daten }), new Promise((_, f) =>
 },
 };
 class Basis extends HTMLElement {
+get bf() { return this._c.bereich === "bf"; }
+einheiten(d) { return d.einheiten.filter((x) => (x.art === "bf") === this.bf); }
 setConfig(c) { this._c = { hoehe: "calc(100vh - var(--header-height, 56px))", ...c }; }
 getCardSize() { return 12; }
 getGridOptions() { return { columns: "full", rows: "auto" }; }
@@ -225,7 +229,14 @@ let t = this._w.querySelector(".eaf-toast"); if (!t) { t = document.createElemen
 t.textContent = text; t.classList.toggle("rot", !!rot); t.hidden = false; clearTimeout(this._tt); this._tt = setTimeout(() => { t.hidden = true; }, rot ? 8000 : 3500);
 }
 /*LEITSTELLE>*/
-anleitung(wo) { frage(this._w, `<div class="kopfz"><h2>Anleitung</h2><button data-w="">Schließen</button></div>${window.EAF_HILFE ? window.EAF_HILFE.dispo(wo) : "<p>Die Anleitung lädt noch. Bitte gleich noch einmal öffnen.</p>"}`, "gross"); }
+anleitung(wo) { frage(this._w, `<div class="kopfz"><h2>Anleitung</h2><button data-w="">Schließen</button></div>${window.EAF_HILFE ? window.EAF_HILFE.dispo(wo, this.bf) : "<p>Die Anleitung lädt noch. Bitte gleich noch einmal öffnen.</p>"}`, "gross"); }
+// Festes Fenster: tun(Knopfdaten, feld, fenster, knopf) schließt mit true.
+form(html, tun, gross) {
+const d = document.createElement("dialog"); d.className = "eaf-fenster" + (gross ? " gross" : ""); d.innerHTML = html; this._w.append(d);
+const w = (n) => d.querySelector(`[data-feld="${n}"]`);
+d.addEventListener("click", async (ev) => { if (ev.target.closest("dialog") !== d) return; if (daneben(ev, d)) { d.close(); return; } const b = ev.target.closest("button"); if (!b) return; if (b.dataset.zu !== undefined || await tun(b.dataset, w, d, b) === true) d.close(); });
+d.addEventListener("close", () => d.remove()); d.showModal(); return d;
+}
 /*<LEITSTELLE*/
 async tu(befehl, daten, ok) {
 try { const r = await quelle.ruf(befehl, daten); if (ok) this.toast(ok); return r === undefined || r === null ? true : r; }
@@ -254,7 +265,7 @@ stil() { return `
 .spalte > header { display: flex; align-items: center; gap: 8px; min-height: 48px; margin-bottom: 6px; } .spalte > header h2 { margin: 0; flex: 1; }
 .zahl { background: var(--rot); color: #fff; border-radius: 10px; padding: 1px 9px; font-size: 17px; } .zahl.ruhig { background: var(--grau); }
 .orte { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; } .orte button { min-height: 40px; padding: 4px 12px; font-size: 14px; } .orte .an { background: var(--blau); color: #fff; }
-.ek { background: var(--eaf-karte); border-radius: 18px; margin-bottom: 10px; padding: 12px 14px; border-left: 6px solid var(--grau); } .ek.neu { border-color: var(--rot); } .ek.zugewiesen { border-color: var(--blau); } .ek.anfahrt { border-color: var(--gelb); } .ek.vor_ort { border-color: var(--rot); } .ek.erledigt { border-color: var(--gruen); opacity: .8; }
+.ek { background: var(--eaf-karte); border-radius: 18px; margin-bottom: 10px; padding: 12px 14px; border-left: 6px solid var(--grau); } .ek.geplant { border-color: var(--lila); } .chip.ohne { padding-left: 10px; } .post.ueb { background: #ffc400; color: #1b1d21; font-weight: 600; } .ek.neu { border-color: var(--rot); } .ek.zugewiesen { border-color: var(--blau); } .ek.anfahrt { border-color: var(--gelb); } .ek.vor_ort { border-color: var(--rot); } .ek.erledigt { border-color: var(--gruen); opacity: .8; }
 .ek .inhalt { display: block; width: 100%; text-align: left; background: none; padding: 0; min-height: 0; border-radius: 8px; }
 .ek .z1 { display: flex; gap: 10px; justify-content: space-between; color: var(--eaf-leise); font-size: 14px; } .ek strong { display: block; font-size: 18px; line-height: 1.25; margin: 2px 0; overflow-wrap: anywhere; } .ek .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--eaf-leise); overflow-wrap: anywhere; }
 .ek .rm { display: block; margin-top: 6px; overflow-wrap: anywhere; } .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--eaf-knopf); border-radius: 9px; padding: 3px 10px 3px 4px; font-size: 15px; }
@@ -266,7 +277,7 @@ stil() { return `
 .vorschau { background: var(--eaf-feld); border-radius: 14px; padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; } .kopfz { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; } .kopfz button { flex: none; }`; }
 aufbau() {
 this._r = "neu"; this._ort = null; this._zeig = "laufend";
-this._w.innerHTML = `<div class="inhalt-aussen"><div class="leiste"><h1>Einsätze</h1><span class="post"></span><button data-a="hand">Einsatz anlegen</button><button data-a="pdf">PDF einlesen</button><button data-a="mehr">Mehr</button><button data-a="hilfe">Anleitung</button></div><div class="wuensche"></div>
+this._w.innerHTML = `<div class="inhalt-aussen"><div class="leiste"><h1>${this.bf ? "BF-Tag" : "Einsätze"}</h1>${this.bf ? '<span class="post ueb">Übung</span>' : '<span class="post"></span>'}<button class="blau" data-a="hand">Einsatz anlegen</button>${this.bf ? '<button data-a="bfeinheiten">Einheiten und Links</button>' : '<button data-a="pdf">PDF einlesen</button>'}<button data-a="monitor">Alarmmonitor</button><button data-a="mehr">Mehr</button><button data-a="hilfe">Anleitung</button></div><div class="wuensche"></div>
 <div class="reiter"></div><div class="spalten"><div class="spalte" data-sp="neu"></div><div class="spalte" data-sp="laufend"></div><div class="spalte" data-sp="einheiten"></div></div></div><input type="file" accept="application/pdf,.pdf" multiple hidden>`;
 const b = this._w.querySelector(".inhalt-aussen");
 new ResizeObserver(() => b.classList.toggle("schmal", b.clientWidth < 900)).observe(b);
@@ -275,39 +286,76 @@ this._w.querySelector("input[type=file]").addEventListener("change", (ev) => { t
 this._uhr = setInterval(() => { if (this._an && quelle.d) this.neu(); }, 30000);
 }
 leer(t) { this._w.querySelector(".wuensche").innerHTML = `<p class="leer">${esc(t)}</p>`; this._w.querySelector(".spalten").hidden = true; }
-eingang() { signal(2); }
-absage(e, z) { signal(3); this.toast(`${einheit(quelle.d, z).name}: nicht möglich${z.antwort.grund ? ` (${z.antwort.grund})` : ""}, ${e.stichwort}`, true); }
-dispoHinweis(t) { this.toast(t); }
-wunsch(e) { signal(e.sprechwunsch.status === 0 ? 4 : 1); }
+eingang(e) { if (!!e.bf === this.bf) signal(2); }
+absage(e, z) { if (!!e.bf !== this.bf) return; signal(3); this.toast(`${einheit(quelle.d, z).name}: nicht möglich${z.antwort.grund ? ` (${z.antwort.grund})` : ""}, ${e.stichwort}`, true); }
+dispoHinweis(t, rot) { this.toast(t, rot); }
+wunsch(e) { if ((e.art === "bf") === this.bf) signal(e.sprechwunsch.status === 0 ? 4 : 1); }
 setze(el, html) { if (el._h !== html) { el._h = html; el.innerHTML = html; } }
 zeichnen(d) {
 const $ = (s) => this._w.querySelector(s);
 if (!d.dispo) { this.leer("Dieses Konto darf keine Einsätze zuweisen. Freischalten: Einstellungen › Geräte & Dienste › EAFüSt › Konfigurieren."); return; }
+if (this.bf && !d.einstellungen) { this.leer("Der BF-Tag braucht die neue Version der Integration. Bitte Home Assistant neu starten."); return; }
 $(".spalten").hidden = false;
 const p = d.postfach, post = $(".post");
-post.className = "post" + (!p.aktiv ? " aus" : p.ok === false ? " rot" : "");
-post.textContent = !p.aktiv ? "Kein Postfach eingerichtet" : p.ok === false ? `Postfach gestört: ${p.fehler}` : p.geprueft ? `Postfach geprüft ${uhr(p.geprueft)}` : "Postfach wird geprüft …";
-this.setze($(".wuensche"), d.einheiten.filter((e) => e.sprechwunsch).map((e) => { const x = d.einsaetze.get(e.sprechwunsch.einsatz); return `<div class="wunsch${e.sprechwunsch.status === 0 ? " dringend" : ""}"><b class="marke s${e.sprechwunsch.status}">${e.sprechwunsch.status}</b><span><b>${esc(e.name)}</b> · ${STATUS[e.sprechwunsch.status]} · ${wann(e.sprechwunsch.zeit)}${x ? `<br>${esc(x.stichwort)}, ${esc(x.adresse)}` : ""}</span><button data-q="${esc(e.id)}">Erledigt</button></div>`; }).join("") + this.offeneAntworten(d));
-const alle = [...d.einsaetze.values()], neu = alle.filter((e) => e.stand === "neu").sort((a, b) => a.zeit.localeCompare(b.zeit));
+if (!this.bf) post.className = "post" + (!p.aktiv ? " aus" : p.ok === false ? " rot" : "");
+if (!this.bf) post.textContent = !p.aktiv ? "Kein Postfach eingerichtet" : p.ok === false ? `Postfach gestört: ${p.fehler}` : p.geprueft ? `Postfach geprüft ${uhr(p.geprueft)}` : "Postfach wird geprüft …";
+const mo = d.monitor, mk = $("[data-a=monitor]"), man = !!(mo && mo.offen && mo.bereich === (this.bf ? "bf" : "echt"));
+mk.hidden = !mo; mk.classList.toggle("gruen", man); mk.textContent = man ? (mo.laeuft ? "Alarmmonitor: an" : "Alarmmonitor: startet …") : "Auf Alarmmonitor zeigen";
+this.setze($(".wuensche"), this.lagehinweise(d) + this.einheiten(d).filter((e) => e.sprechwunsch).map((e) => { const x = d.einsaetze.get(e.sprechwunsch.einsatz); return `<div class="wunsch${e.sprechwunsch.status === 0 ? " dringend" : ""}"><b class="marke s${e.sprechwunsch.status}">${e.sprechwunsch.status}</b><span><b>${esc(e.name)}</b> · ${STATUS[e.sprechwunsch.status]} · ${wann(e.sprechwunsch.zeit)}${x ? `<br>${esc(x.stichwort)}, ${esc(x.adresse)}` : ""}</span><button data-q="${esc(e.id)}">Erledigt</button></div>`; }).join("") + this.offeneAntworten(d));
+const alle = [...d.einsaetze.values()].filter((e) => !!e.bf === this.bf), gepl = alle.filter((e) => e.stand === "geplant").sort((a, b) => (a.plan.zeit || "z").localeCompare(b.plan.zeit || "z")), neu = alle.filter((e) => e.stand === "neu").sort((a, b) => a.zeit.localeCompare(b.zeit));
 const lauf = alle.filter((e) => ["zugewiesen", "anfahrt", "vor_ort"].includes(e.stand)).sort((a, b) => a.zeit.localeCompare(b.zeit));
 const erl = alle.filter((e) => e.stand === "erledigt").sort((a, b) => b.erledigt.localeCompare(a.erledigt));
 if (this._r === "erledigt") this._zeig = "erledigt"; else if (this._r === "laufend") this._zeig = "laufend";
-this.setze($(".reiter"), [["neu", `Neu (${neu.length})`], ["laufend", `In Arbeit (${lauf.length})`], ["erledigt", `Erledigt (${erl.length})`], ["einheiten", "Einheiten"]].map(([k, t]) => `<button data-reiter="${k}" class="${this._r === k ? "an" : ""}">${t}</button>`).join(""));
+this.setze($(".reiter"), [["neu", `Neu (${neu.length})${gepl.length ? `, geplant (${gepl.length})` : ""}`], ["laufend", `In Arbeit (${lauf.length})`], ["erledigt", `Erledigt (${erl.length})`], ["einheiten", "Einheiten"]].map(([k, t]) => `<button data-reiter="${k}" class="${this._r === k ? "an" : ""}">${t}</button>`).join(""));
 this._w.querySelectorAll(".spalte").forEach((s) => s.classList.toggle("an", s.dataset.sp === (this._r === "erledigt" ? "laufend" : this._r)));
 const orte = {}; neu.forEach((e) => { const o = e.ort || "Ohne Ort"; orte[o] = (orte[o] || 0) + 1; });
 if (this._ort && !orte[this._ort]) this._ort = null;
 this.setze($('[data-sp="neu"]'), `<header><h2>Neu</h2><span class="zahl${neu.length ? "" : " ruhig"}">${neu.length}</span></header>
 ${Object.keys(orte).length > 1 ? `<div class="orte"><button data-ort="" class="${this._ort ? "" : "an"}">Alle</button>${Object.entries(orte).sort((a, b) => b[1] - a[1]).map(([o, n]) => `<button data-ort="${esc(o)}" class="${this._ort === o ? "an" : ""}">${esc(o)} (${n})</button>`).join("")}</div>` : ""}
-${neu.filter((e) => !this._ort || (e.ort || "Ohne Ort") === this._ort).map((e) => this.karte(d, e)).join("") || '<p class="leer">Keine neuen Einsätze.</p>'}`);
+${neu.filter((e) => !this._ort || (e.ort || "Ohne Ort") === this._ort).map((e) => this.karte(d, e)).join("") || '<p class="leer">Keine neuen Einsätze.</p>'}
+${gepl.length ? `<header><h2>Geplant</h2><span class="zahl ruhig">${gepl.length}</span></header>${gepl.map((e) => this.geplant(d, e)).join("")}` : this.bf ? '<header><h2>Geplant</h2></header><p class="leise">Einsätze lassen sich vorher anlegen und später per Knopf oder zur Uhrzeit alarmieren.</p>' : ""}`);
 const l = this._zeig === "erledigt" ? erl : lauf;
 this.setze($('[data-sp="laufend"]'), `<header><h2>${this._zeig === "erledigt" ? "Erledigt" : "In Arbeit"}</h2><span class="zahl ruhig">${l.length}</span><button data-a="umschalten">${this._zeig === "erledigt" ? "In Arbeit zeigen" : `Erledigte (${erl.length})`}</button></header>${l.map((e) => this.karte(d, e)).join("") || `<p class="leer">${this._zeig === "erledigt" ? "In den letzten 48 Stunden wurde nichts erledigt." : "Kein Einsatz in Arbeit."}</p>`}`);
-this.setze($('[data-sp="einheiten"]'), Object.entries(ARTEN).map(([a, t]) => { const x = d.einheiten.filter((e) => e.art === a); return x.length ? `<header><h2>${t}</h2></header>${x.map((e) => { const n = lage(d, e.id); return `<button class="eh" data-einheit="${esc(e.id)}">${marke(e.status)}<span>${esc(e.name)}<br><small>${n ? `${n} offene${n === 1 ? "r Einsatz" : " Einsätze"}` : "kein Einsatz"}</small></span></button>`; }).join("")}` : ""; }).join(""));
+this.setze($('[data-sp="einheiten"]'), (this.bf && !this.einheiten(d).length ? '<header><h2>Einheiten</h2></header><p class="leise">Noch keine angelegt.</p><button class="blau" data-a="bfeinheiten">Einheiten und Links</button>' : "") + Object.entries(ARTEN).map(([a, t]) => { const x = this.einheiten(d).filter((e) => e.art === a); return x.length ? `<header><h2>${t}</h2></header>${x.map((e) => { const n = lage(d, e.id); return `<button class="eh" data-einheit="${esc(e.id)}">${marke(e.status)}<span>${esc(e.name)}<br><small>${n ? `${n} offene${n === 1 ? "r Einsatz" : " Einsätze"}` : "kein Einsatz"}</small></span></button>`; }).join("")}` : ""; }).join(""));
 if (this._offen) this._offen();
+}
+// Echter Alarm und unterbrochene Übung
+lagehinweise(d) {
+const x = d.monitor && d.monitor.echt, p = this.bf && d.bf && d.bf.pause;
+return (x ? `<div class="wunsch absage"><b class="marke">!</b><span><b>Echter Alarm ${wann(x.zeit)}</b>: ${esc(x.stichwort)}${x.adresse ? `, ${esc(x.adresse)}` : ""}</span></div>` : "")
++ (p ? `<div class="wunsch stumm"><b class="marke">Ⅱ</b><span><b>Übung unterbrochen</b> seit ${wann(p.seit)} (${esc(p.grund)})<br>Geplante Einsätze werden nicht alarmiert.</span><button data-a="weiter">Fortsetzen</button></div>` : "");
+}
+geplant(d, e) {
+const p = e.plan, t = p.zeit && Math.round((Date.parse(p.zeit) - Date.now()) / 60000);
+return `<article class="ek geplant"><button class="inhalt" data-einsatz="${esc(e.id)}"><span class="z1"><span><b>${p.zeit ? `${wann(p.zeit)}${!p.verpasst && t >= 0 && t < 600 ? ` · in ${t} min` : ""}` : "Auf Knopfdruck"}</b></span><span>${p.durchsage ? "mit Durchsage" : ""}</span></span>
+<strong>${p.verpasst ? '<i class="pruefen">Verpasst</i> ' : ""}${esc(e.stichwort)}</strong><span>${esc(e.adresse || "Keine Adresse")}</span><span class="chips">${p.einheiten.map((k) => `<span class="chip ohne">${esc(einheit(d, { e: k }).name)}</span>`).join("") || '<span class="leise">Noch keine Einheit gewählt</span>'}</span></button>
+<button class="zu rot" data-alarm="${esc(e.id)}">Jetzt alarmieren</button></article>`;
+}
+async alarmieren(k) {
+const e = quelle.d.einsaetze.get(k); if (!e || !e.plan) return;
+if (await frage(this._w, `<h2>Jetzt alarmieren?</h2><p><b>${esc(e.stichwort)}</b><br>${esc(e.adresse)}</p><p>${e.plan.einheiten.map((x) => esc(einheit(quelle.d, { e: x }).name)).join(", ") || "Ohne Einheit, der Einsatz erscheint dann unter „Neu“."}</p><div class="reihe"><button data-w="">Abbrechen</button><button class="rot" data-w="1">Alarmieren</button></div>`)) return this.tu("eafuest/einsatz", { aktion: "alarmieren", einsatz: k }, "Alarmiert");
+}
+async monitor() {
+const m = quelle.d.monitor, b = this.bf ? "bf" : "echt";
+if (m.offen && m.bereich === b) { this.tu("eafuest/monitor", { aktion: "zu" }, "Ansicht wird geschlossen"); return; }
+if (!m.eingerichtet) { this.einrichten(); return; }
+if (m.echt && !await frage(this._w, `<h2>Echter Alarm um ${uhr(m.echt.zeit)}</h2><p><b>${esc(m.echt.stichwort)}</b><br>${esc(m.echt.adresse)}</p><p>Die Ansicht verdeckt AMweb auf dem Alarmmonitor. Nur öffnen, wenn dort niemand mehr den Alarm braucht.</p><div class="reihe"><button data-w="">Abbrechen</button><button class="rot" data-w="1">Trotzdem öffnen</button></div>`)) return;
+this.tu("eafuest/monitor", { aktion: "auf", bereich: b, ...(m.echt ? { trotzdem: true } : {}) }, "Ansicht wird auf dem Alarmmonitor geöffnet");
+}
+einrichten() { if (window.EAF_EINRICHTEN) window.EAF_EINRICHTEN(this); else this.toast("Die Einrichtung lädt noch, bitte gleich noch einmal", true); }
+bfEinheiten() {
+const d = this.form('<div class="kopfz"><h2>Einheiten und Links</h2><button data-zu>Schließen</button></div><div data-ort></div>', async () => false, true), k = document.createElement("eafuest-einheiten-card");
+if (!k.setConfig) { d.querySelector("[data-ort]").textContent = "Lädt noch, bitte gleich noch einmal öffnen."; return; }
+k.setConfig({ bereich: "bf", hoehe: "auto" }); d.querySelector("[data-ort]").append(k); k.hass = this._hass; this._innen = k; d.addEventListener("close", () => { this._innen = null; });
+}
+async bfEnde() {
+const w = await frage(this._w, `<h2>BF-Tag beenden</h2><p>Alle Links der Übungseinheiten werden gesperrt. Geplante Einsätze bleiben stehen.</p><div class="stapel"><button class="blau" data-w="ende">Beenden, Einsätze behalten</button><button class="rot" data-w="weg">Beenden und gelaufene Einsätze löschen</button><button data-w="">Abbrechen</button></div>`);
+if (w) this.tu("eafuest/bf", { aktion: "beenden", loeschen: w === "weg" }, "BF-Tag beendet, Links gesperrt");
 }
 // Absagen und ausbleibende Antworten stehen oben, bis neu zugewiesen oder geantwortet ist.
 offeneAntworten(d) {
 const l = [];
-for (const e of d.einsaetze.values()) if (e.stand !== "erledigt") for (const z of e.zuweisungen) {
+for (const e of d.einsaetze.values()) if (e.stand !== "erledigt" && !!e.bf === this.bf) for (const z of e.zuweisungen) {
 const min = Math.floor((Date.now() - Date.parse(z.seit)) / 60000), u = einheit(d, z);
 if (nein(z)) l.push([0, `<div class="wunsch absage"><b class="marke">✗</b><span><b>${esc(u.name)}</b> kann nicht übernehmen${z.antwort.grund ? `: ${esc(z.antwort.grund)}` : ""}<br>${esc(e.stichwort)}, ${esc(e.adresse)}</span><button data-zuweisen="${esc(e.id)}">Neu zuweisen</button></div>`]);
 else if (wartet(z) && min >= 3) l.push([1, `<div class="wunsch stumm"><b class="marke">?</b><span><b>${esc(u.name)}</b> antwortet nicht, seit ${min} min<br>${esc(e.stichwort)}, ${esc(e.adresse)}</span>${u.meldet_an ? `<button data-erinnern="${esc(e.id)}|${esc(z.e)}">Erneut melden</button>` : `<button data-einsatz="${esc(e.id)}">Öffnen</button>`}</div>`]);
@@ -324,13 +372,13 @@ return `<span class="chip">${marke(z.status, true)}${n}${z.status == null ? ": v
 karte(d, e) {
 const rm = [...e.verlauf].reverse().find((v) => v.art === "rueckmeldung"), min = Math.floor((Date.now() - Date.parse(e.zeit)) / 60000);
 const text = [e.alarmtext, e.objekt].filter((t) => t && t !== e.stichwort).join(" · ");
-return `<article class="ek ${e.stand}"><button class="inhalt" data-einsatz="${esc(e.id)}"><span class="z1"><span>${wann(e.zeit)}${e.stand === "neu" && min < 600 ? ` · seit ${min} min` : ""}</span><span>${e.stand === "neu" ? esc(e.nummer) : STAND[e.stand]}</span></span>
+return `<article class="ek ${e.stand}"><button class="inhalt" data-einsatz="${esc(e.id)}"><span class="z1"><span>${wann(e.zeit)}${e.stand === "neu" && min < 600 ? ` · seit ${min} min` : ""}</span><span>${[e.nr && `Nr. ${e.nr}`, e.stand === "neu" ? esc(e.nummer) : STAND[e.stand]].filter(Boolean).join(" · ")}</span></span>
 <strong>${e.pruefen ? '<i class="pruefen">Bitte prüfen</i> ' : ""}${esc(e.stichwort)}</strong><span>${esc(e.adresse || "Keine Adresse")}</span>${text ? `<span class="t">${esc(text)}</span>` : ""}${rm ? `<span class="rm"><b>${wann(rm.t)}</b> ${esc(einheit(d, rm).name)}: ${esc(rm.text)}</span>` : ""}
 ${(e.bilder || []).length ? `<span class="rm">${e.bilder.length === 1 ? "1 Bild" : `${e.bilder.length} Bilder`}</span>` : ""}${e.zuweisungen.length ? `<span class="chips">${e.zuweisungen.map((z) => this.chip(d, z)).join("")}</span>` : ""}</button>
 ${e.stand === "neu" ? `<button class="zu blau" data-zuweisen="${esc(e.id)}">Zuweisen</button>` : ""}</article>`;
 }
 async klick(ev) {
-const b = ev.target.closest("button"); if (!b || !quelle.d) return; const x = b.dataset;
+const b = ev.target.closest("button"); if (!b || !quelle.d || (this.bf && !quelle.d.einstellungen)) return; const x = b.dataset;
 if (x.reiter) { this._r = x.reiter; this.neu(); this._w.scrollTop = 0; }
 else if (x.ort !== undefined) { this._ort = x.ort || null; this.neu(); }
 else if (x.q) this.tu("eafuest/quittieren", { einheit: x.q });
@@ -339,13 +387,19 @@ else if (x.erinnern) { const [a, u] = x.erinnern.split("|"); this.tu("eafuest/er
 else if (x.einsatz) this.einsatz(x.einsatz);
 else if (x.einheit) this.einheit(x.einheit);
 else if (x.a === "umschalten") { this._zeig = this._zeig === "erledigt" ? "laufend" : "erledigt"; if (this._r === "erledigt" || this._r === "laufend") this._r = this._zeig; this.neu(); }
+else if (x.alarm) this.alarmieren(x.alarm);
+else if (x.a === "monitor") this.monitor();
+else if (x.a === "bfeinheiten") this.bfEinheiten();
+else if (x.a === "weiter") this.tu("eafuest/bf", { aktion: "fortsetzen" }, "Übung läuft weiter");
 else if (x.a === "hand") this.felder(null);
 else if (x.a === "pdf") this._w.querySelector("input[type=file]").click();
 else if (x.a === "mehr") this.mehr();
 else if (x.a === "hilfe") this.anleitung("einsaetze");
 }
+set hass(h) { super.hass = h; if (this._innen) this._innen.hass = h; }
+get hass() { return this._hass; }
 // Fenster mit eigenem Ablauf; html wird bei neuen Daten nachgezogen, solange niemand tippt.
-fenster(inhalt, aktion, gross) {
+fenster(inhalt, aktion, gross, nach) {
 const d = document.createElement("dialog"); d.className = "eaf-fenster" + (gross ? " gross" : ""); this._w.append(d);
 let letzte = null;
 const malen = (zwang) => {
@@ -354,6 +408,7 @@ if (h === letzte || (!zwang && d.querySelector(":is(input,textarea,select):focus
 const alt = {}; d.querySelectorAll("[data-feld]").forEach((f) => { alt[f.dataset.feld] = f.value; });
 const s = d.scrollTop; letzte = h; d.innerHTML = h; d.scrollTop = s; EAF.bilderFuellen(d, (p, g) => quelle.bildUrl(p, g));
 d.querySelectorAll("[data-feld]").forEach((f) => { if (alt[f.dataset.feld] !== undefined) f.value = alt[f.dataset.feld]; });
+if (nach) nach(d);
 };
 const vorher = this._offen; this._offen = () => malen(false);
 d.addEventListener("click", async (ev) => {
@@ -368,30 +423,35 @@ malen(true); d.showModal(); return d;
 }
 zuweisen(k) {
 const e0 = quelle.d.einsaetze.get(k); if (!e0) return;
+const ein = quelle.d.einstellungen || {}; let ansage = !!ein[this.bf ? "auto_bf" : "auto_echt"];
 const an = new Set(e0.zuweisungen.filter((z) => !nein(z)).map((z) => z.e)), ab = new Set(e0.zuweisungen.filter(nein).map((z) => z.e));
 this.fenster(() => {
 const d = quelle.d, e = d.einsaetze.get(k); if (!e) return null;
-const vor = d.einheiten.find((x) => x.art !== "fahrzeug" && e.ort && x.name.toLowerCase().includes(e.ort.toLowerCase()));
+const vor = this.einheiten(d).find((x) => !this.bf && x.art !== "fahrzeug" && e.ort && x.name.toLowerCase().includes(e.ort.toLowerCase()));
 const knopf = (x, v) => { const n = lage(d, x.id); return `<button data-e="${esc(x.id)}" class="${an.has(x.id) ? "an" : ""}${v ? " vor" : ""}" aria-pressed="${an.has(x.id)}">${marke(x.status, true)}<span>${esc(x.name)}<small>${ab.has(x.id) ? "hat abgelehnt" : n ? `${n} offen` : x.status === 6 ? "nicht bereit" : "frei"}</small></span></button>`; };
 return `<h2>Zuweisen</h2><p><b>${esc(e.stichwort)}</b><br>${esc(e.adresse)}</p>${aao(e)}${vor ? `<h3>Zuständiger Ort</h3><div class="wahl">${knopf(vor, true)}</div>` : ""}
-${Object.entries(ARTEN).map(([a, t]) => { const l = d.einheiten.filter((x) => x.art === a && x !== vor); return l.length ? `<h3>${t}</h3><div class="wahl">${l.map((x) => knopf(x)).join("")}</div>` : ""; }).join("")}
+${Object.entries(ARTEN).map(([a, t]) => { const l = this.einheiten(d).filter((x) => x.art === a && x !== vor); return l.length ? `<h3>${t}</h3><div class="wahl">${l.map((x) => knopf(x)).join("")}</div>` : ""; }).join("")}
+${d.einstellungen && !ein.fehlt ? `<h3>Gerätehaus</h3><div class="wahl"><button data-ds="1" class="${ansage ? "an" : ""}" aria-pressed="${ansage}"><span>Alarmtext durchsagen<small>${ansage ? "ja" : "nein"}</small></span></button></div>` : ""}
 <div class="reihe"><button data-zu>Abbrechen</button><button class="blau" data-ok="1">Zuweisen${an.size ? ` (${an.size})` : ""}</button></div>`;
 }, async (x, _d, malen) => {
+if (x.ds) { ansage = !ansage; malen(); return false; }
 if (x.e) { if (an.has(x.e)) an.delete(x.e); else an.add(x.e); malen(); return false; }
 if (!an.size && !e0.zuweisungen.length) { this.toast("Bitte mindestens eine Einheit antippen", true); return false; }
-return !!await this.tu("eafuest/zuweisen", { einsatz: k, einheiten: [...an] }, "Zuweisung gespeichert");
+return !!await this.tu("eafuest/zuweisen", { einsatz: k, einheiten: [...an], ...(quelle.d.einstellungen ? { durchsage: ansage } : {}) }, "Zuweisung gespeichert");
 }, true);
 }
 einsatz(k, fest) {
-const VT = { antwort: "", eingang: "Eingegangen", protokoll: "", geaendert: "Angaben geändert", zugewiesen: "zugewiesen", abgezogen: "abgezogen", erledigt: "Einsatz erledigt", geoeffnet: "Einsatz wieder geöffnet", bild: "Bild aufgenommen", bild_weg: "Bild gelöscht" };
+let karte = null; // bleibt beim Nachziehen neuer Daten dieselbe
+const VT = { antwort: "", eingang: "Eingegangen", geplant: "Geplant", alarmiert: "Alarmiert", protokoll: "", geaendert: "Angaben geändert", zugewiesen: "zugewiesen", abgezogen: "abgezogen", erledigt: "Einsatz erledigt", geoeffnet: "Einsatz wieder geöffnet", bild: "Bild aufgenommen", bild_weg: "Bild gelöscht" };
 this.fenster(() => {
-const d = quelle.d, e = fest || d.einsaetze.get(k); if (!e) return null; const zu = e.stand === "erledigt";
-return `<div class="kopfz"><h2>${esc(e.stichwort)}</h2><button data-zu>Schließen</button></div><p>${esc(e.adresse || "Keine Adresse")}${e.adresse ? ` · <a style="color:var(--eaf-link)" href="${esc(EAF.navi(e.adresse))}" target="_blank" rel="noopener noreferrer">Karte</a>` : ""}</p>
+const d = quelle.d, e = fest || d.einsaetze.get(k); if (!e) return null; const zu = e.stand === "erledigt", pl = e.plan;
+return `<div class="kopfz"><h2>${esc(e.stichwort)}</h2><button data-zu>Schließen</button></div><p>${esc(e.adresse || "Keine Adresse")}${e.adresse ? ` · <a style="color:var(--eaf-link)" href="${esc(EAF.navi(e.adresse, e.geo))}" target="_blank" rel="noopener noreferrer">Navigation</a>` : ""}</p>${e.geo ? "<div data-karte></div>" : ""}
+${pl ? `<p><i class="pruefen">${pl.verpasst ? "Verpasst" : "Geplant"}</i> ${pl.zeit ? `Alarm ${wann(pl.zeit)}` : "Alarm auf Knopfdruck"} · ${pl.einheiten.map((k) => esc(einheit(d, { e: k }).name)).join(", ") || "noch keine Einheit"}</p>` : ""}
 ${e.pruefen ? '<p><i class="pruefen">Bitte prüfen</i> Das Protokoll ließ sich nicht vollständig auslesen.</p>' : ""}
 ${e.alarmtext ? `<p class="text">${esc(e.alarmtext)}</p>` : ""}
 <dl>${[["Stand", STAND[e.stand]], ["Nummer", e.nummer], ["Zeit", wann(e.zeit)], ["Art", e.beschreibung], ["Objekt", e.objekt], ["Kategorie", e.kategorie], ["Zusatz", e.zusatz], ["Lagemeldungen", e.lagemeldungen]].filter((x) => x[1]).map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join("")}</dl>
-${aao(e)}<h3>Einheiten</h3>${e.zuweisungen.map((z) => { const u = einheit(d, z); return `<div class="zf">${marke(z.status)}<span>${esc(u.name)}<small>${z.status === FERTIG ? `beendet ${wann(z.ende)}` : [["zugewiesen", z.seit], [nein(z) ? `nicht möglich${z.antwort.grund ? ` (${esc(z.antwort.grund)})` : ""}` : "verstanden", z.antwort && z.antwort.zeit], ["übernommen", z.t3], ["vor Ort", z.t4]].filter((x) => x[1]).map((x) => `${x[0]} ${wann(x[1])}`).join(" · ")}${wartet(z) ? ` · <b>keine Antwort</b>${z.meldung ? `, Tablet ${z.meldung.anzahl}× gerufen, zuletzt ${wann(z.meldung.zuletzt)}${z.meldung.ok ? "" : ", nicht zustellbar"}` : u.meldet_an ? "" : ", kein Tablet hinterlegt"}` : ""}</small></span>${zu || fest ? "" : `${wartet(z) && u.meldet_an ? `<button data-erinnern="${esc(z.e)}">Erneut melden</button>` : ""}<button data-melden="${esc(z.e)}">Status</button>`}</div>`; }).join("") || '<p class="leise">Noch keine Einheit zugewiesen.</p>'}
-${fest ? "" : `<div class="reihe"><button class="blau" data-tun="zuweisen">${e.zuweisungen.length ? "Zuweisung ändern" : "Zuweisen"}</button><button data-tun="felder">Bearbeiten</button><button data-tun="${zu ? "oeffnen" : "erledigt"}">${zu ? "Wieder öffnen" : "Als erledigt abschließen"}</button></div>
+${aao(e)}${pl ? "" : "<h3>Einheiten</h3>"}${pl ? "" : e.zuweisungen.map((z) => { const u = einheit(d, z); return `<div class="zf">${marke(z.status)}<span>${esc(u.name)}<small>${z.status === FERTIG ? `beendet ${wann(z.ende)}` : [["zugewiesen", z.seit], [nein(z) ? `nicht möglich${z.antwort.grund ? ` (${esc(z.antwort.grund)})` : ""}` : "verstanden", z.antwort && z.antwort.zeit], ["übernommen", z.t3], ["vor Ort", z.t4]].filter((x) => x[1]).map((x) => `${x[0]} ${wann(x[1])}`).join(" · ")}${wartet(z) ? ` · <b>keine Antwort</b>${z.meldung ? `, Tablet ${z.meldung.anzahl}× gerufen, zuletzt ${wann(z.meldung.zuletzt)}${z.meldung.ok ? "" : ", nicht zustellbar"}` : u.meldet_an || u.art === "bf" ? "" : ", kein Tablet hinterlegt"}` : ""}</small></span>${zu || fest ? "" : `${wartet(z) && u.meldet_an ? `<button data-erinnern="${esc(z.e)}">Erneut melden</button>` : ""}<button data-melden="${esc(z.e)}">Status</button>`}</div>`; }).join("") || '<p class="leise">Noch keine Einheit zugewiesen.</p>'}
+${fest ? "" : pl ? '<div class="reihe"><button class="rot" data-tun="alarm">Jetzt alarmieren</button><button data-tun="felder">Bearbeiten</button></div>' : `<div class="reihe"><button class="blau" data-tun="zuweisen">${e.zuweisungen.length ? "Zuweisung ändern" : "Zuweisen"}</button><button data-tun="felder">Bearbeiten</button><button data-tun="${zu ? "oeffnen" : "erledigt"}">${zu ? "Wieder öffnen" : "Als erledigt abschließen"}</button>${d.einstellungen && !d.einstellungen.fehlt ? '<button data-tun="durchsage">Durchsage</button>' : ""}${e.bf ? '<button data-tun="kopie">Noch einmal planen</button>' : ""}</div>
 <h3>Eintrag der EAFüSt</h3><textarea data-feld="notiz" rows="2" maxlength="1000" placeholder="Text"></textarea><div class="reihe"><button data-tun="hinweis">An Einheiten senden</button><button data-tun="notiz">Nur intern notieren</button></div>`}
 ${e.bilder && (e.bilder.length || !fest) ? `<h3>Bilder${e.bilder.length ? ` (${e.bilder.length})` : ""}</h3>${fest ? "" : '<div class="fotos"><button data-tun="bild">Bild hinzufügen</button></div>'}${EAF.bildListe(e.bilder, e.id, (b) => (b.e ? einheit(d, b).name : "EAFüSt"))}` : ""}
 <h3>So sehen externe Kräfte den Text</h3><div class="vorschau">${esc(e.text_extern ?? e.text_automatisch) || '<span class="leise">Kein Text, nur Stichwort und Adresse.</span>'}</div>
@@ -407,6 +467,9 @@ if (n) this.toast(n === 1 ? "Bild gespeichert" : `${n} Bilder gespeichert`); ret
 }
 if (x.tun === "zuweisen") { this.zuweisen(k); return false; }
 if (x.tun === "felder") { this.felder(quelle.d.einsaetze.get(k)); return false; }
+if (x.tun === "alarm") { this.alarmieren(k); return false; }
+if (x.tun === "kopie") { this.felder(null, quelle.d.einsaetze.get(k)); return true; }
+if (x.tun === "durchsage") { this.toast("Durchsage wird abgespielt"); this.tu("eafuest/durchsage", { einsatz: k }); return false; }
 if (x.tun === "erledigt" || x.tun === "oeffnen") {
 const e = quelle.d.einsaetze.get(k), off = e.zuweisungen.filter((z) => z.status !== FERTIG);
 if (x.tun === "erledigt" && off.length && !await frage(this._w, `<h2>Einsatz abschließen?</h2><p>${off.map((z) => esc(einheit(quelle.d, z).name)).join(", ")} ${off.length === 1 ? "hat" : "haben"} den Einsatz noch nicht beendet.</p><div class="reihe"><button data-w="">Abbrechen</button><button class="blau" data-w="1">Trotzdem abschließen</button></div>`)) return false;
@@ -421,7 +484,11 @@ if (!await frage(this._w, `<h2>Einsatz löschen?</h2><p>Einsatz, Rückmeldungen 
 return !!await this.tu("eafuest/einsatz", { aktion: "loeschen", einsatz: k }, "Einsatz gelöscht");
 }
 return false;
-}, true);
+}, true, (dlg) => {
+const wo = dlg.querySelector("[data-karte]"), e = fest || quelle.d.einsaetze.get(k); if (!wo || !window.EAF_KARTE) return;
+if (!karte) { karte = window.EAF_KARTE(this, {}); dlg.addEventListener("close", () => karte.ende()); }
+wo.append(karte.el); karte.setze(e.geo);
+});
 }
 tasten(l) { return `<div class="tasten">${l.map((s) => `<button class="taste s${s}" data-w="${s}"><b>${s}</b><small>${EAF.KURZ[s]}</small></button>`).join("")}</div>`; }
 async melden(u, k) {
@@ -441,20 +508,7 @@ return `<div class="kopfz"><h2>${esc(x.name)}</h2><button data-zu>Schließen</bu
 <h3>Offene Einsätze</h3>${l.map((e) => `<div class="zf">${marke(e.zuweisungen.find((z) => z.e === u).status)}<span>${esc(e.stichwort)}<small>${esc(e.adresse)}</small></span><button data-oe="${esc(e.id)}">Öffnen</button></div>`).join("") || '<p class="leise">Kein offener Einsatz.</p>'}`;
 }, async (x) => { if (x.st) this.melden(u, null); if (x.oe) this.einsatz(x.oe); return false; });
 }
-felder(e) {
-const f = [["stichwort", "Stichwort"], ["adresse", "Adresse (Straße Nr, PLZ Ort)"], ["objekt", "Objekt"], ["beschreibung", "Art"]];
-const dlg = this.fenster(() => `<h2>${e ? "Einsatz bearbeiten" : "Einsatz anlegen"}</h2><div class="felder">${f.map(([k, t]) => `<label>${t}<input data-feld="${k}" maxlength="250" value="${esc(e ? e[k] : "")}"></label>${k === "stichwort" ? "<div data-aao></div>" : ""}`).join("")}<label>Text<textarea data-feld="alarmtext" rows="4" maxlength="4000">${esc(e ? e.alarmtext : "")}</textarea></label>
-${e ? `<label>Text für externe Kräfte. Beschriftete Meldernamen und Telefonnummern sind schon entfernt.<textarea data-feld="extern" rows="4" maxlength="4000">${esc(e.text_extern ?? e.text_automatisch)}</textarea></label>` : ""}</div>
-<div class="reihe"><button data-zu>Abbrechen</button><button class="blau" data-ok="1">Speichern</button></div>`,
-async (x, dlg) => {
-const w = Object.fromEntries([...dlg.querySelectorAll("[data-feld]")].map((y) => [y.dataset.feld, y.value.trim()]));
-if (!w.stichwort) { this.toast("Bitte ein Stichwort eingeben", true); return false; }
-const ext = w.extern; delete w.extern;
-if (e && ext !== (e.text_extern ?? e.text_automatisch).trim()) w.text_extern = ext;
-return !!await this.tu("eafuest/einsatz", e ? { aktion: "aendern", einsatz: e.id, werte: w } : { aktion: "neu", werte: w }, e ? "Gespeichert" : "Einsatz angelegt");
-});
-if (window.EAF_AAO) window.EAF_AAO.feld(dlg);
-}
+felder(e, vorlage) { if (window.EAF_ANLEGEN) window.EAF_ANLEGEN(this, e, vorlage); else this.toast("Das Formular lädt noch, bitte gleich noch einmal", true); }
 async pdf(dateien) {
 const z = {}; let letzter = "";
 for (const f of dateien) {
@@ -468,93 +522,29 @@ this.toast(this.zahlen(z) + (letzter ? `. ${letzter}` : ""), !!z.fehler);
 }
 zahlen(z) { const t = { neu: "neu", ergaenzt: "ergänzt", bekannt: "schon vorhanden", fremd: "andere Organisation", geloescht: "früher gelöscht", unlesbar: "nicht lesbar", fehler: "abgelehnt" }; return Object.entries(t).filter(([k]) => z[k]).map(([k, n]) => `${z[k]} ${n}`).join(", ") || "Keine Einsatzprotokolle gefunden"; }
 async mehr() {
-const w = await frage(this._w, `<h2>Mehr</h2><div class="stapel"><button data-w="24">Mails der letzten 24 Stunden nachlesen</button><button data-w="archiv">Archiv aller erledigten Einsätze</button><button data-w="">Schließen</button></div>`);
+const p = quelle.d.bf && quelle.d.bf.pause, neu = !!quelle.d.einstellungen;
+const w = await frage(this._w, `<h2>Mehr</h2><div class="stapel">${this.bf ? `<button data-w="${p ? "weiter" : "halt"}">${p ? "Übung fortsetzen" : "Übung unterbrechen"}</button><button class="rot" data-w="ende">BF-Tag beenden</button>` : '<button data-w="24">Mails der letzten 24 Stunden nachlesen</button>'}${neu ? '<button data-w="freitext">Freie Durchsage</button><button data-w="einrichten">Alarmmonitor und Durchsage einrichten</button>' : ""}<button data-w="archiv">Archiv aller erledigten Einsätze</button><button data-w="">Schließen</button></div>`);
 if (w === "24") { this.toast("Postfach wird gelesen …"); const r = await this.tu("eafuest/nachlesen", { stunden: 24 }); if (r) this.toast(this.zahlen(r)); }
+if (w === "halt") this.tu("eafuest/bf", { aktion: "unterbrechen" }, "Übung unterbrochen");
+if (w === "weiter") this.tu("eafuest/bf", { aktion: "fortsetzen" }, "Übung läuft weiter");
+if (w === "ende") this.bfEnde();
+if (w === "einrichten") this.einrichten();
+if (w === "freitext") this.form('<h2>Freie Durchsage</h2><div class="felder"><label>Text<textarea data-feld="t" rows="4" maxlength="1000"></textarea></label></div><div class="reihe"><button data-zu>Abbrechen</button><button class="blau" data-ok="1">Durchsagen</button></div>', async (x, f) => {
+const t = f("t").value.trim(); if (!t) return false; this.toast("Durchsage wird abgespielt"); this.tu("eafuest/durchsage", { text: t }); return true;
+});
 if (w === "archiv") {
-const r = await this.tu("eafuest/archiv"); if (!r) return;
-this.fenster(() => `<div class="kopfz"><h2>Archiv (${r.einsaetze.length})</h2><button data-zu>Schließen</button></div>${r.einsaetze.map((e, i) => `<div class="zf"><span>${esc(e.stichwort)}, ${esc(e.adresse)}<small>${wann(e.zeit)} · ${esc(e.nummer)} · ${e.zuweisungen.map((z) => esc(einheit(quelle.d, z).name)).join(", ")}</small></span><button data-i="${i}">Öffnen</button></div>`).join("") || '<p class="leer">Noch leer.</p>'}`, async (x) => { if (x.i) this.einsatz(null, r.einsaetze[Number(x.i)]); return false; }, true);
+const r = await this.tu("eafuest/archiv"); if (!r) return; const l = r.einsaetze.filter((e) => !!e.bf === this.bf);
+this.fenster(() => `<div class="kopfz"><h2>Archiv (${l.length})</h2><button data-zu>Schließen</button></div>${l.map((e, i) => `<div class="zf"><span>${esc(e.stichwort)}, ${esc(e.adresse)}<small>${wann(e.zeit)} · ${esc(e.nummer)} · ${e.zuweisungen.map((z) => esc(einheit(quelle.d, z).name)).join(", ")}</small></span>${this.bf ? `<button data-k="${i}">Noch einmal planen</button>` : ""}<button data-i="${i}">Öffnen</button></div>`).join("") || '<p class="leer">Noch leer.</p>'}`, async (x) => { if (x.i) this.einsatz(null, l[Number(x.i)]); if (x.k) { this.felder(null, l[Number(x.k)]); return true; } return false; }, true);
 }
 }
 }
-/* ------------------------------------------------------- Einheiten und Zugänge */
-const WOERTER = "Ahorn Amsel Anker Biber Birke Buche Dachs Distel Eiche Erle Esche Falke Fichte Forelle Garten Giebel Hafer Hammer Hasel Igel Kanne Kiefer Kirsche Kogel Kompass Lampe Laterne Leiter Linde Lupine Nebel Otter Pappel Pfeffer Pilz Pumpe Quelle Rabe Regen Reiher Roggen Schiefer Schlauch Segel Specht Spaten Stiefel Tanne Teich Trommel Ulme Wacholder Waage Weide Weiher Wiesel Winter Wolke Ziegel Zirbel".split(" ");
-const zufall = (n) => { const g = Math.floor(4294967296 / n) * n, a = new Uint32Array(1); do crypto.getRandomValues(a); while (a[0] >= g); return a[0] % n; };
-const vorschlag = () => `${WOERTER[zufall(WOERTER.length)]}-${String(zufall(10000)).padStart(4, "0")}-${WOERTER[zufall(WOERTER.length)]}`;
-class Einheiten extends Basis {
-stil() { return `.mitte { max-width: 900px; margin: 0 auto; } .ez { background: var(--eaf-karte); border-radius: 18px; padding: 12px 16px; margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; } .ez .n { flex: 1 1 220px; min-width: 0; } .ez strong { font-size: 18px; overflow-wrap: anywhere; } .ez small { display: block; color: var(--eaf-leise); } .ez small.an { color: var(--success-color, #43a047); } .ez .kn { display: flex; flex-wrap: wrap; gap: 8px; }
-header.kz { display: flex; align-items: center; gap: 12px; margin: 20px 0 8px; } header.kz h2 { flex: 1; margin: 0; } .felder { display: grid; gap: 12px; } .felder label { display: grid; gap: 4px; color: var(--eaf-leise); font-size: 14px; } .felder label > * { color: var(--eaf-text); } .pw { display: flex; gap: 8px; } .pw input { flex: 1; min-width: 0; font-family: monospace; } .link { background: var(--eaf-feld); border-radius: 14px; padding: 12px; overflow-wrap: anywhere; font-family: monospace; user-select: all; } .qr { display: block; width: min(260px, 70vw); margin: 12px auto; border-radius: 12px; background: #fff; } textarea { resize: vertical; }`; }
-aufbau() { this._w.innerHTML = `<div class="mitte"></div>`; this._w.addEventListener("click", (ev) => { if (!ev.target.closest("dialog")) this.klick(ev); }); }
-dispoHinweis(t) { this.toast(t); }
-leer(t) { this._w.firstElementChild.innerHTML = `<p class="leer">${esc(t)}</p>`; this._h = null; }
-zeichnen(d) {
-if (!d.dispo) { this.leer("Dieses Konto darf keine Einheiten verwalten. Freischalten: Einstellungen › Geräte & Dienste › EAFüSt › Konfigurieren."); return; }
-const jetzt = Date.now(), zug = (z) => (!z ? "Kein Zugang per Link" : !z.aktiv ? "Link gesperrt" : z.bis && Date.parse(z.bis) < jetzt ? `Link abgelaufen seit ${wann(z.bis)}` : `Link aktiv${z.bis ? ` bis ${wann(z.bis)}` : ""}${z.zuletzt ? ` · letzte Anmeldung ${wann(z.zuletzt)}` : " · noch nicht benutzt"}`);
-const ruf = (e) => (e.meldet_an ? `Meldungen an ${esc(e.meldet_an)}` : e.art === "fahrzeug" ? "Kein Tablet für Meldungen" : "");
-const gilt = (z) => z && z.aktiv && !(z.bis && Date.parse(z.bis) < jetzt);
-const h = `<header class="kz"><h2>Einheiten und Zugänge</h2><button data-a="hilfe">Anleitung</button><button class="blau" data-a="neu">Einheit anlegen</button></header><p class="leise">Mit Link und Passwort sieht eine Einheit nur ihre eigenen Einsätze und kann Status und Rückmeldungen senden. Ein HA-Konto braucht sie nicht.</p>
-${Object.entries(ARTEN).map(([a, t]) => { const l = d.einheiten.filter((e) => e.art === a); return `<header class="kz"><h2>${t}</h2></header>${l.map((e) => `<div class="ez" data-e="${esc(e.id)}"><span class="n"><strong>${esc(e.name)}</strong><small class="${gilt(e.zugang) ? "an" : ""}">${zug(e.zugang)}</small>${ruf(e) ? `<small>${ruf(e)}</small>` : ""}</span><span class="kn">${gilt(e.zugang) ? '<button class="blau" data-a="teilen">Teilen</button><button data-a="zugang">Erneuern</button><button data-a="sperren">Sperren</button>' : `<button data-a="zugang">${e.zugang ? "Link freigeben" : "Link erstellen"}</button>`}<button data-a="aendern">Bearbeiten</button></span></div>`).join("") || '<p class="leise">Noch keine.</p>'}`; }).join("")}
-<header class="kz"><h2>Vordefinierte Rückmeldungen</h2><button data-a="rueck">Bearbeiten</button></header><p>${d.rueckmeldungen.map(esc).join(" · ")}</p>`;
-if (this._h !== h) { this._h = h; this._w.firstElementChild.innerHTML = h; }
-}
-async klick(ev) {
-const b = ev.target.closest("button"); if (!b || !quelle.d) return; const a = b.dataset.a, k = b.closest("[data-e]")?.dataset.e, e = quelle.d.einheiten.find((x) => x.id === k);
-if (a === "hilfe") this.anleitung("einheiten"); else if (a === "neu") this.bearbeiten(null); else if (a === "aendern") this.bearbeiten(e); else if (a === "rueck") this.rueck(); else if (a === "teilen") this.teilen(e); else if (a === "zugang") this.zugang(e);
-else if (a === "sperren" && await frage(this._w, `<h2>Link für ${esc(e.name)} sperren?</h2><p>Wer angemeldet ist, verliert den Zugriff sofort.</p><div class="reihe"><button data-w="">Abbrechen</button><button class="rot" data-w="1">Sperren</button></div>`)) this.tu("eafuest/zugang", { einheit: k, aktion: "sperren" }, "Link gesperrt");
-}
-form(html, tun) {
-const d = document.createElement("dialog"); d.className = "eaf-fenster"; d.innerHTML = html; this._w.append(d);
-const w = (n) => d.querySelector(`[data-feld="${n}"]`);
-d.addEventListener("click", async (ev) => { if (daneben(ev, d)) { d.close(); return; } const b = ev.target.closest("button"); if (!b) return; if (b.dataset.zu !== undefined || await tun(b.dataset, w, d, b) === true) d.close(); });
-d.addEventListener("close", () => d.remove()); d.showModal(); return d;
-}
-bearbeiten(e) {
-this.form(`<h2>${e ? "Einheit bearbeiten" : "Einheit anlegen"}</h2><div class="felder"><label>Name<input data-feld="name" maxlength="60" value="${esc(e ? e.name : "")}" placeholder="z. B. FF Selbitz"></label><label>Gruppe<select data-feld="art">${Object.entries(ARTEN).map(([k, t]) => `<option value="${k}"${(e ? e.art : "extern") === k ? " selected" : ""}>${t}</option>`).join("")}</select></label>${e && quelle.d.geraete ? `<label>Kritische Meldung bei neuem Einsatz<select data-feld="geraet"><option value="auto">Automatisch${e.geraet == null && e.meldet_an ? `: ${esc(e.meldet_an)}` : ""}</option><option value=""${e.geraet === "" ? " selected" : ""}>Keine Meldung</option>${(quelle.d.geraete || []).map((g) => `<option${e.geraet === g ? " selected" : ""}>${esc(g)}</option>`).join("")}</select></label>` : ""}</div>
-${e && e.meldet_an ? '<div class="reihe"><button data-test="1">Testmeldung senden</button></div>' : ""}<div class="reihe">${e ? '<button data-weg="1">Löschen</button>' : ""}<button data-zu>Abbrechen</button><button class="blau" data-ok="1">Speichern</button></div>`, async (x, w) => {
-if (x.weg) { if (!await frage(this._w, `<h2>${esc(e.name)} löschen?</h2><p>Auch der Link wird ungültig. Im Verlauf alter Einsätze bleibt der Name stehen.</p><div class="reihe"><button data-w="">Abbrechen</button><button class="rot" data-w="1">Löschen</button></div>`)) return false; return !!await this.tu("eafuest/einheit", { aktion: "loeschen", einheit: e.id }, "Einheit gelöscht"); }
-if (x.test) { const r = await this.tu("eafuest/testmeldung", { einheit: e.id }); if (r) this.toast(`Testmeldung an ${r.geraet} gesendet`); return false; }
-const werte = { name: w("name").value.trim(), art: w("art").value };
-const r = await this.tu("eafuest/einheit", e ? { aktion: "aendern", einheit: e.id, ...(quelle.d.geraete ? { geraet: w("geraet").value } : {}), ...werte } : { aktion: "anlegen", ...werte }, e ? "Gespeichert" : "Einheit angelegt");
-if (r && !e && werte.art === "extern") setTimeout(() => { const n = quelle.d.einheiten.find((y) => y.id === r.id); if (n) this.zugang(n); }, 300);
-return !!r;
-});
-}
-zugang(e) {
-const alt = e.zugang;
-this.form(`<h2>Zugang für ${esc(e.name)}</h2><div class="felder"><label>Passwort${alt ? " (leer lassen: bleibt gleich)" : ""}<span class="pw"><input data-feld="pw" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" value="${alt ? "" : esc(vorschlag())}"><button data-wuerfeln="1">Vorschlagen</button></span></label>
-<label>Gültig<select data-feld="tage"><option value="1">1 Tag</option><option value="3">3 Tage</option><option value="7"${e.art === "extern" ? " selected" : ""}>7 Tage</option><option value="30">30 Tage</option><option value=""${e.art === "extern" ? "" : " selected"}>Bis zum Sperren</option></select></label>
-${alt ? '<label>Link<select data-feld="link"><option value="">Bisherigen Link behalten</option><option value="1">Neuen Link erzeugen, alter wird ungültig</option></select></label>' : ""}</div>
-<p class="leise">Das Passwort wird danach nicht mehr angezeigt.${alt ? " Bei neuem Passwort oder Link müssen sich alle neu anmelden." : ""}</p><div class="reihe"><button data-zu>Abbrechen</button><button class="blau" data-ok="1">${alt ? "Speichern" : "Link erstellen"}</button></div>`, async (x, w) => {
-if (x.wuerfeln) { w("pw").value = vorschlag(); return false; }
-const pw = w("pw").value.trim(); if (!pw && !alt) { this.toast("Bitte ein Passwort eingeben", true); return false; }
-const r = await this.tu("eafuest/zugang", { einheit: e.id, aktion: "setzen", passwort: pw || null, tage: Number(w("tage").value) || null, neuer_link: !!(w("link") && w("link").value) });
-if (!r) return false; this.zeigen(e, r, pw); return true;
-});
-}
-async teilen(e) { const r = await this.tu("eafuest/zugang", { einheit: e.id, aktion: "zeigen" }); if (r) this.zeigen(e, r, ""); }
-zeigen(e, r, pw) {
-const lokal = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|\.local$/.test(location.hostname), link = r.link || (lokal ? null : location.origin + r.pfad);
-if (!link) { this.form(`<h2>Öffentliche Adresse fehlt</h2><p>Der Zugang ist angelegt. Damit daraus ein Link wird, bitte unter Einstellungen › Geräte & Dienste › EAFüSt › Konfigurieren die Adresse des Tailscale Funnel eintragen.</p><div class="reihe"><button data-zu>Schließen</button></div>`, async () => false); return; }
-const text = `EAFüSt Naila, Einsätze für ${e.name}:\n${link}\nDas Passwort kommt getrennt. Seite im Browser öffnen und offen lassen, eine Anleitung steht darauf.`;
-this.form(`<h2>Zugang für ${esc(e.name)}</h2><img class="qr" alt="QR-Code mit dem Link" src="${esc(r.qr || "")}"${r.qr ? "" : " hidden"}><div class="link">${esc(link)}</div>${pw ? `<h3>Passwort, wird nur jetzt angezeigt</h3><div class="link">${esc(pw)}</div>` : '<p class="leise">Passwort vergessen? Über „Erneuern“ ein neues setzen.</p>'}
-<div class="reihe"><button class="blau" data-t="link">${navigator.share ? "Link teilen" : "Link kopieren"}</button>${pw ? '<button data-t="pw">Passwort kopieren</button>' : ""}<button data-zu>Schließen</button></div><p class="leise">Link und Passwort am besten auf zwei Wegen weitergeben, das Passwort zum Beispiel am Telefon.</p>`, async (x) => {
-if (x.t === "link" && navigator.share) { try { await navigator.share({ title: "EAFüSt Naila", text }); return false; } catch (f) { if (f.name === "AbortError") return false; } }
-if (x.t) this.toast(await kopieren(x.t === "pw" ? pw : text) ? "Kopiert" : "Kopieren nicht möglich, bitte markieren", false);
-return false;
-});
-}
-rueck() {
-this.form(`<h2>Vordefinierte Rückmeldungen</h2><div class="felder"><label>Eine je Zeile, gilt für Tablets und externe Seite<textarea data-feld="liste" rows="16">${esc(quelle.d.rueckmeldungen.join("\n"))}</textarea></label></div><div class="reihe"><button data-zu>Abbrechen</button><button class="blau" data-ok="1">Speichern</button></div>`,
-async (x, w) => !!await this.tu("eafuest/rueckmeldungen", { liste: w("liste").value.split("\n").map((t) => t.trim()).filter(Boolean) }, "Rückmeldungen gespeichert"));
-}
-}
+window.EAF_TEIL = { EAF, quelle, Basis, einheit, ARTEN, kopieren };
 /*<LEITSTELLE*/
 const zeigen = (type, name, description) => (window.customCards = window.customCards || []).push({ type, name, description });
 /*LEITSTELLE>*/
 if (!customElements.get("eafuest-dispo-card")) {
 customElements.define("eafuest-dispo-card", Dispo);
-customElements.define("eafuest-einheiten-card", Einheiten);
 zeigen("eafuest-dispo-card", "EAFüSt Disposition", "Neue Einsätze ansehen und Einheiten zuweisen");
-zeigen("eafuest-einheiten-card", "EAFüSt Einheiten und Zugänge", "Einheiten, Links, Passwörter und Rückmeldungen");
 }
 /*<LEITSTELLE*/
 console.info(`%c eafuest-karten ${VERSION} `, "background:#1565c0;color:#fff");
