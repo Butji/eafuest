@@ -18,7 +18,7 @@ const HILFE = (() => {
   /*FAHRZEUG>*/
   const fahrzeug = T("Anleitung: So arbeitet ihr einen Einsatz ab", G(
     S("1. Tablet meldet sich", "<p>Alarmton und Ansage „Nicht zeitkritischer Einsatz“. Die Meldung wiederholt sich jede Minute, höchstens zehnmal, bis jemand antwortet. Antworten geht direkt in der Meldung oder hier.</p>"),
-    ...nummern(ABLAUF, 2)) + NOTFALL + `<ul>${FUNKLOCH}<li><b>Mehrere Einsätze?</b> Sie stehen untereinander. Status und Fotos gehören immer zu dem Einsatz, bei dem ihr sie antippt.</li><li><b>Falsch abgelehnt?</b> Beim Einsatz auf <b>Doch übernehmen</b> tippen.</li><li><b>Blauer Text „EAFüSt:“</b> im Verlauf ist ein Hinweis an euch.</li></ul>`);
+    ...nummern(ABLAUF, 2)) + NOTFALL + `<ul>${FUNKLOCH}<li><b>Steht ÜBUNG davor,</b> ist es kein echter Einsatz, sondern Berufsfeuerwehrtag oder Ausbildung. Bedient wird er genauso.</li><li><b>Mehrere Einsätze?</b> Sie stehen untereinander. Status und Fotos gehören immer zu dem Einsatz, bei dem ihr sie antippt.</li><li><b>Falsch abgelehnt?</b> Beim Einsatz auf <b>Doch übernehmen</b> tippen.</li><li><b>Blauer Text „EAFüSt:“</b> im Verlauf ist ein Hinweis an euch.</li></ul>`);
   /*<FAHRZEUG*/
   /*EXTERN>*/
   const extern = T("Anleitung: So funktioniert diese Seite", W("<b>Seite offen, Bildschirm an und Ton laut lassen.</b> Ist das Handy gesperrt oder die Seite zu, meldet sie sich nicht. Neue Einsätze erscheinen von selbst, meist innerhalb von 10 Sekunden.") + G(...nummern(ABLAUF)) + NOTFALL
@@ -48,7 +48,7 @@ const HILFE = (() => {
     S("4. Ton prüfen", "<p>Auf jedem Gerät einmal auf die Seite tippen. Zur Probe einen Einsatz „Probealarm“ schicken.</p>"),
     S("5. Loslegen", "<p><b>Auf Alarmmonitor zeigen</b> drücken. Bei jedem Alarm erscheint der Einsatz dort groß, mit Gong und Durchsage.</p>"),
     S("6. Beenden", "<p><b>Mehr</b>, <b>BF-Tag beenden</b>. Alle Links sind danach gesperrt.</p>"))
-    + W("<b>Übung und Einsatzbetrieb sind getrennt.</b> Übungseinsätze erscheinen nie auf den Fahrzeug-Tablets. Kommt ein echter Alarm über Alamos, wird die Übung unterbrochen: Nichts Geplantes wird alarmiert, bis hier jemand auf <b>Fortsetzen</b> tippt."), true)
+    + W("<b>Übung und Einsatzbetrieb sind getrennt.</b> Eigene Fahrzeuge bekommen einen Übungsalarm nur, wenn ihr sie dafür auswählt. Auf ihrem Tablet steht dann <b>ÜBUNG</b> davor, in der Meldung und in der Ansage auch. Kommt ein echter Alarm über Alamos, wird die Übung unterbrochen: Nichts Geplantes wird alarmiert und kein Tablet ruft mehr wegen der Übung, bis hier jemand auf <b>Fortsetzen</b> tippt."), true)
     + planen + adresse + monitor;
   const dispo = (wo, ueb) => ueb ? bftag() : T("Einsatz verteilen", G(
     S("1. Neuer Einsatz", "<p>Einsatzmails erscheinen von selbst links unter <b>Neu</b>. Ohne Mail: <b>Einsatz anlegen</b> oder <b>PDF einlesen</b>. Beim Stichwort steht dann, was die AAO fordert.</p>"),

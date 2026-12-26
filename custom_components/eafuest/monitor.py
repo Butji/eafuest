@@ -230,8 +230,18 @@ class Monitor:
         """Alles für die Ansicht, ohne Melder und Telefonnummern."""
         z = self._z
         bf = self._stand["bereich"] == ART_BF
-        einheiten = [u for u in z.daten["einheiten"] if (u["art"] == ART_BF) == bf]
-        namen = {u["id"]: u["name"] for u in einheiten}
+        namen = {u["id"]: u["name"] for u in z.daten["einheiten"]}
+        # Eigene Fahrzeuge, die gerade in einer Übung gebunden sind
+        in_uebung = {
+            x["e"]
+            for e in z.daten["einsaetze"].values()
+            if e["bf"] and not e["erledigt"] and not e["plan"]
+            for x in e["zuweisungen"]
+            if x["status"] != FERTIG and not z.abgelehnt(x) and namen.get(x["e"])
+        }
+        einheiten = [
+            u for u in z.daten["einheiten"] if (u["art"] == ART_BF) == bf or (bf and u["id"] in in_uebung)
+        ]
         heute = dt_util.start_of_local_day()
         offen, erledigt, andere = [], 0, 0
         for e in z.daten["einsaetze"].values():
@@ -283,6 +293,7 @@ class Monitor:
                     "info": u["info"],
                     "status": u["status"],
                     "wunsch": u["sprechwunsch"]["status"] if u["sprechwunsch"] else None,
+                    "uebung": not bf and u["id"] in in_uebung,
                     "nr": sorted(
                         nummer[e["id"]]
                         for e in offen

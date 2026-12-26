@@ -4,7 +4,7 @@
 // eafuest-anleitung.js: Anleitungen. Daten kommen aus der Integration „EAFüSt“ (GitHub Butji/eafuest).
 // Quelle: Ordner „quelle“ im Repository, zusammengesetzt mit bauen.py.
 (() => {
-const VERSION = "0.4.0";
+const VERSION = "0.4.1";
 // Gemeinsamer Teil: Einsatzliste einer Einheit mit Status und Rückmeldungen.
 // Wird von bauen.py in die externe Seite und in die Karten für Home Assistant eingesetzt.
 const EAF = (() => {
@@ -248,8 +248,9 @@ return `<div class="tasten">${welche.map((s) => `<button class="taste s${s}${an 
 einsatz(e, rueck) {
 const lesen = this.d.lesen, auf = this.auf.has(e.id), f = e.status === FERTIG, wartet = this.wartet(e), nein = e.antwort === "nein" && !f, neu = wartet || (!nein && !this.gesehen.has(e.id) && e.status == null);
 const letzte = [...e.verlauf].reverse().find((v) => v.art === "hinweis" || v.art === "rueckmeldung");
-const antwort = lesen ? (wartet ? '<div class="antwort leise">Der Einheitsführer hat noch nicht geantwortet.</div>' : nein ? '<div class="antwort leise">Als nicht möglich gemeldet.</div>' : "") : wartet ? `<div class="antwort"><b>Bitte antworten</b><div class="reihe"><button class="gruen" data-antwort="ja">Verstanden</button><button class="s3" data-antwort="drei">Verstanden, Status 3</button><button class="rot" data-antwort="nein">Nicht möglich</button></div></div>` : nein ? `<div class="antwort leise">Als nicht möglich gemeldet. <button data-antwort="ja">Doch übernehmen</button></div>` : "";
-return `<button class="kopf" data-auf aria-expanded="${auf}">${nein ? '<b class="marke s6">✗</b>' : marke(e.status)}<span class="was"><strong>${neu ? '<i class="neumarke">NEU</i> ' : ""}${esc(e.stichwort)}</strong><span>${esc(e.adresse || "Keine Adresse")}</span>${!auf && letzte ? `<small>${letzte.art === "hinweis" ? "EAFüSt: " : ""}${esc(letzte.text)}</small>` : ""}</span><span class="zeit">${wann(e.zeit)}</span></button>${antwort}`
+const halt = e.uebung && this.d.pause && !f;
+const antwort = halt ? '<div class="antwort"><b>Übung unterbrochen.</b> Echte Einsätze gehen vor, bitte auf die Leitung warten.</div>' : lesen ? (wartet ? '<div class="antwort leise">Der Einheitsführer hat noch nicht geantwortet.</div>' : nein ? '<div class="antwort leise">Als nicht möglich gemeldet.</div>' : "") : wartet ? `<div class="antwort"><b>Bitte antworten</b><div class="reihe"><button class="gruen" data-antwort="ja">Verstanden</button><button class="s3" data-antwort="drei">Verstanden, Status 3</button><button class="rot" data-antwort="nein">Nicht möglich</button></div></div>` : nein ? `<div class="antwort leise">Als nicht möglich gemeldet. <button data-antwort="ja">Doch übernehmen</button></div>` : "";
+return `<button class="kopf" data-auf aria-expanded="${auf}">${nein ? '<b class="marke s6">✗</b>' : marke(e.status)}<span class="was"><strong>${e.uebung && !this.d.bf ? '<i class="uebmarke">ÜBUNG</i> ' : ""}${neu ? '<i class="neumarke">NEU</i> ' : ""}${esc(e.stichwort)}</strong><span>${esc(e.adresse || "Keine Adresse")}</span>${!auf && letzte ? `<small>${letzte.art === "hinweis" ? "EAFüSt: " : ""}${esc(letzte.text)}</small>` : ""}</span><span class="zeit">${wann(e.zeit)}</span></button>${antwort}`
 + (!auf ? "" : `<div class="rumpf">
 ${e.text ? `<p class="text">${esc(e.text)}</p>` : ""}
 <dl>${[["Art", e.beschreibung], ["Objekt", e.objekt], ["Nummer", e.nummer], ["Weitere Kräfte", (e.weitere || []).join(", ")]].filter((x) => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
@@ -326,7 +327,7 @@ const FUNKLOCH = "<li><b>Kein Netz?</b> Einfach weiterarbeiten. Status, Texte un
 /*FAHRZEUG>*/
 const fahrzeug = T("Anleitung: So arbeitet ihr einen Einsatz ab", G(
 S("1. Tablet meldet sich", "<p>Alarmton und Ansage „Nicht zeitkritischer Einsatz“. Die Meldung wiederholt sich jede Minute, höchstens zehnmal, bis jemand antwortet. Antworten geht direkt in der Meldung oder hier.</p>"),
-...nummern(ABLAUF, 2)) + NOTFALL + `<ul>${FUNKLOCH}<li><b>Mehrere Einsätze?</b> Sie stehen untereinander. Status und Fotos gehören immer zu dem Einsatz, bei dem ihr sie antippt.</li><li><b>Falsch abgelehnt?</b> Beim Einsatz auf <b>Doch übernehmen</b> tippen.</li><li><b>Blauer Text „EAFüSt:“</b> im Verlauf ist ein Hinweis an euch.</li></ul>`);
+...nummern(ABLAUF, 2)) + NOTFALL + `<ul>${FUNKLOCH}<li><b>Steht ÜBUNG davor,</b> ist es kein echter Einsatz, sondern Berufsfeuerwehrtag oder Ausbildung. Bedient wird er genauso.</li><li><b>Mehrere Einsätze?</b> Sie stehen untereinander. Status und Fotos gehören immer zu dem Einsatz, bei dem ihr sie antippt.</li><li><b>Falsch abgelehnt?</b> Beim Einsatz auf <b>Doch übernehmen</b> tippen.</li><li><b>Blauer Text „EAFüSt:“</b> im Verlauf ist ein Hinweis an euch.</li></ul>`);
 /*<FAHRZEUG*/
 return { /*FAHRZEUG>*/ fahrzeug, /*<FAHRZEUG*/   };
 })();
@@ -354,7 +355,7 @@ const CSS = `.eaf { --rot: #c62828; --gruen: #2e7d32; --blau: #1565c0; --gelb: #
 .eaf .einsatz { background: var(--eaf-karte); border-radius: 20px; margin-bottom: 12px; overflow: hidden; } .eaf .einsatz.fertig { opacity: .75; }
 .eaf .einsatz .kopf { display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left; background: none; padding: 14px 16px; border-radius: 20px; }
 .eaf .was { flex: 1; min-width: 0; overflow-wrap: anywhere; } .eaf .was strong { display: block; font-size: 18px; line-height: 1.25; } .eaf .was small { display: block; color: var(--eaf-leise); margin-top: 2px; }
-.eaf .zeit { color: var(--eaf-leise); font-size: 14px; white-space: nowrap; } .eaf .neumarke { font-style: normal; background: var(--rot); color: #fff; border-radius: 7px; padding: 1px 7px; font-size: 13px; vertical-align: 2px; }
+.eaf .zeit { color: var(--eaf-leise); font-size: 14px; white-space: nowrap; } .eaf .uebmarke { font-style: normal; font-weight: 700; background: #ffc400; color: #1b1d21; border-radius: 7px; padding: 1px 7px; font-size: 13px; vertical-align: 2px; } .eaf .neumarke { font-style: normal; background: var(--rot); color: #fff; border-radius: 7px; padding: 1px 7px; font-size: 13px; vertical-align: 2px; }
 .eaf .rumpf { padding: 0 16px 16px; } .eaf .text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 12px; font-size: 17px; }
 .eaf dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0 0 12px; } .eaf dt { color: var(--eaf-leise); } .eaf dd { margin: 0; overflow-wrap: anywhere; }
 .eaf .navi { display: flex; align-items: center; justify-content: center; min-height: 52px; border-radius: 14px; background: var(--blau); color: #fff; text-decoration: none; font-weight: 600; }
@@ -477,7 +478,8 @@ catch (e) { this.toast(e.message || "Das hat nicht geklappt", true); return fals
 }
 }
 const einheit = (d, z) => d.einheiten.find((x) => x.id === z.e) || { id: z.e, name: z.name || "Gelöschte Einheit", art: "extern", status: 2 };
-const lage = (d, k) => { let offen = 0; for (const e of d.einsaetze.values()) if (e.stand !== "erledigt" && e.zuweisungen.some((z) => z.e === k && z.status !== FERTIG && !nein(z))) offen++; return offen; };
+// bf: nur Übungen (true) oder nur echte Einsätze (false) zählen, ohne Angabe beide
+const lage = (d, k, bf) => { let offen = 0; for (const e of d.einsaetze.values()) if ((bf === undefined || !!e.bf === bf) && e.stand !== "erledigt" && e.zuweisungen.some((z) => z.e === k && z.status !== FERTIG && !nein(z))) offen++; return offen; };
 const kopieren = async (text) => {
 try { await navigator.clipboard.writeText(text); return true; } catch (e) {
 const t = document.createElement("textarea"); t.value = text; t.style.cssText = "position:fixed;opacity:0"; document.body.append(t); t.select();
@@ -523,10 +525,10 @@ try { await quelle.ruf("eafuest/melden", { ...x, einheit: k }); } catch (e) { if
 }
 const namen = (e) => e.zuweisungen.filter((z) => z.e !== u.id && z.status !== FERTIG && !nein(z)).map((z) => einheit(d, z).name).sort();
 this._l.daten({
-einheit: { name: u.name, status: u.status, status_zeit: u.status_zeit, sprechwunsch: u.sprechwunsch }, rueckmeldungen: d.rueckmeldungen,
+einheit: { name: u.name, status: u.status, status_zeit: u.status_zeit, sprechwunsch: u.sprechwunsch }, rueckmeldungen: d.rueckmeldungen, pause: !!(d.bf && d.bf.pause),
 einsaetze: [...d.einsaetze.values()].map((e) => ({ e, z: e.zuweisungen.find((z) => z.e === u.id) })).filter((x) => x.z && !(x.z.status === FERTIG && Date.now() - Date.parse(x.z.ende) > 43200000))
 .sort((a, b) => (a.z.status === FERTIG) - (b.z.status === FERTIG) || nein(a.z) - nein(b.z) || a.z.seit.localeCompare(b.z.seit) || a.e.zeit.localeCompare(b.e.zeit))
-.map(({ e, z }) => ({ id: e.id, nummer: e.nummer, stichwort: e.stichwort, beschreibung: e.beschreibung, adresse: e.adresse, objekt: e.objekt, zeit: e.zeit, status: z.status, bilder: e.bilder || [], antwort: z.antwort === null ? null : (z.antwort || { art: "ja" }).art, weitere: namen(e),
+.map(({ e, z }) => ({ id: e.id, nummer: e.nummer, uebung: !!e.bf, stichwort: e.bf ? e.stichwort.replace(/^ÜBUNG: /, "") : e.stichwort, beschreibung: e.beschreibung, adresse: e.adresse, objekt: e.objekt, zeit: e.zeit, status: z.status, bilder: e.bilder || [], antwort: z.antwort === null ? null : (z.antwort || { art: "ja" }).art, weitere: namen(e),
 text: [e.alarmtext, e.zusatz, e.lagemeldungen].filter((t) => t && t !== e.stichwort).join("\n"),
 verlauf: e.verlauf.filter((v) => v.art === "hinweis" || ["rueckmeldung", "status", "antwort"].includes(v.art) && v.e === u.id || v.art === "rueckmeldung").map((v) => (v.e && v.e !== u.id ? { ...v, text: `${einheit(d, v).name}: ${v.text}` } : v)) })),
 });

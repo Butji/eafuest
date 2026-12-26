@@ -24,7 +24,7 @@
     $("gross").hidden = !da;
     if (g) setze($("gross"), `<p class="art">${d.bf ? "Übungsalarm" : "Neuer Einsatz"} · Nr. ${g.nr} · ${uhr(g.alarm)}</p><h2 class="${g.stichwort.length > 34 ? "lang" : ""}">${esc(g.stichwort)}</h2><p class="adresse">${esc(g.adresse || "Keine Adresse")}</p>${g.text ? `<p class="text">${esc(g.text)}</p>` : ""}<div class="chips">${g.einheiten.map((u) => `<span class="chip">${esc(u.name)}</span>`).join("")}</div>`);
     liste(l);
-    setze($("einheiten"), d.einheiten.map((u) => `<div class="u"><i class="st s${u.wunsch ?? u.status}">${u.wunsch ?? u.status}</i><span>${esc(u.name)}<small>${u.nr.length ? `Einsatz ${u.nr.join(", ")}` : esc(u.info || "frei")}</small></span></div>`).join(""));
+    setze($("einheiten"), d.einheiten.map((u) => `<div class="u"><i class="st s${u.wunsch ?? u.status}">${u.wunsch ?? u.status}</i><span>${esc(u.name)}<small>${u.nr.length ? `Einsatz ${u.nr.join(", ")}` : u.uebung ? "in Übung" : esc(u.info || "frei")}</small></span></div>`).join(""));
     const f = $("fuss"), text = d.pause ? "Übung unterbrochen" : d.andere ? (d.bf ? `Dazu ${d.andere === 1 ? "ein echter Einsatz" : `${d.andere} echte Einsätze`} bei der EAFüSt` : "Nebenbei läuft ein Berufsfeuerwehrtag") : "";
     f.hidden = !text; f.textContent = text; f.classList.toggle("halt", !!d.pause || !d.bf);
     $("echt").hidden = !d.echt; if (d.echt) setze($("echt"), `<b>ECHTER ALARM</b><h2>${esc(d.echt.stichwort)}</h2><p>${esc(d.echt.adresse)}</p><small>${uhr(d.echt.zeit)} Uhr · Diese Ansicht wird geschlossen, darunter liegt AMweb.</small>`);

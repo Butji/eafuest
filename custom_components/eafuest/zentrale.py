@@ -28,6 +28,7 @@ from .const import (
     ART_BF,
     ART_ORT,
     ARTEN,
+    ARTEN_UEBUNG,
     BILDER_JE_EINSATZ,
     BILDER_JE_EXTERNER_EINHEIT,
     CONF_DISPONENTEN,
@@ -48,6 +49,7 @@ from .const import (
     STANDARD_EINSTELLUNGEN,
     STANDARD_RUECKMELDUNGEN,
     STATUS_TEXT,
+    UEBUNG_VORSATZ,
 )
 from .datenschutz import ohne_melder
 from .durchsage import Durchsage, ansagetext
@@ -134,9 +136,13 @@ class Zentrale:
         self.melder = Melder(hass, self)
         self.bilder = Bilder(hass)
         self.adressen = Adressen(hass)
+        self.adressen.geaendert = lambda: self._sende(
+            "einstellungen", einstellungen=self.einstellungen_zeigen()
+        )
         self.durchsage = Durchsage(hass, self)
         self.monitor = Monitor(hass, self)
         self._plan_ab: Callable[[], None] | None = None
+        self._bei_tablets: set[str] = set()
         self._hoerer: dict[Callable[[dict[str, Any]], None], bool] = {}
         self._scrypt = asyncio.Semaphore(2)
 
@@ -169,6 +175,7 @@ class Zentrale:
                 # Vor Version 0.2 gab es keine Antwort. Dafür soll jetzt kein Tablet Alarm geben.
                 z.setdefault("antwort", {"art": "ja", "zeit": z["seit"], "von": "vor dem Update"})
         self.daten = daten
+        self._bei_tablets = {e["id"] for e in daten["einsaetze"].values() if self._fuer_tablets(e)}
 
     @callback
     def bereit(self, _hass: HomeAssistant) -> None:
@@ -177,7 +184,7 @@ class Zentrale:
         self.monitor.starten()
         self._sende("geraete", geraete=self.melder.geraete())
         self._sende("einheiten")
-        self.eintrag.async_create_background_task(self.hass, self._adressen_laden(), "eafuest Adressen")
+        self.eintrag.async_create_background_task(self.hass, self.adressen.lokal(), "eafuest Adressen")
         # Was fällig war, während HA aus war, wird nur kurz danach noch nachgeholt.
         self._plan_verpasst(PLAN_VERPASST)
         self._plan_stellen()
@@ -221,10 +228,7 @@ class Zentrale:
     @callback
     def _sende(self, art: str, **mehr: Any) -> None:
         for wer, dispo in list(self._hoerer.items()):
-            if not dispo and (
-                art in ("geraete", "monitor", "bf", "einstellungen")
-                or (art == "einsatz" and (mehr["einsatz"]["bf"] or mehr["einsatz"]["plan"]))
-            ):
+            if not dispo and art in ("geraete", "monitor", "einstellungen"):
                 continue
             if art == "einheiten":
                 wer({"art": art, "einheiten": self.einheiten(dispo)})
@@ -233,8 +237,47 @@ class Zentrale:
 
     @callback
     def _einsatz_neu(self, einsatz: dict[str, Any]) -> None:
+        """Speichern und weitergeben: der EAFüSt alles, den Tablets nur, was sie angeht."""
         self._merken()
-        self._sende("einsatz", einsatz=self.zeige(einsatz))
+        bild = self.zeige(einsatz)
+        sichtbar = self._fuer_tablets(einsatz)
+        war = einsatz["id"] in self._bei_tablets
+        for wer, dispo in list(self._hoerer.items()):
+            if dispo:
+                wer({"art": "einsatz", "einsatz": bild})
+            elif sichtbar:
+                wer({"art": "einsatz", "einsatz": self._fuers_tablet(bild)})
+            elif war:
+                # Geht ein Tablet nichts mehr an, etwa nach dem Abziehen aus einer Übung
+                wer({"art": "weg", "id": einsatz["id"]})
+        if sichtbar:
+            self._bei_tablets.add(einsatz["id"])
+        else:
+            self._bei_tablets.discard(einsatz["id"])
+
+    def _fuer_tablets(self, e: dict[str, Any]) -> bool:
+        """Ob Konten ohne Dispo-Recht den Einsatz bekommen.
+
+        Geplantes nie. Übungen nur, wenn ein eigenes Fahrzeug dafür ausgewählt ist.
+        """
+        if e["plan"]:
+            return False
+        if not e["bf"]:
+            return True
+        return any(
+            (u := self.einheit_oder_nichts(z["e"])) is not None and u["art"] != ART_BF
+            for z in e["zuweisungen"]
+        )
+
+    @staticmethod
+    def _fuers_tablet(bild: dict[str, Any]) -> dict[str, Any]:
+        """Übung auch für ein Tablet kenntlich machen, das noch den alten Stand der Karte geladen hat."""
+        return {**bild, "stichwort": f"{UEBUNG_VORSATZ}{bild['stichwort']}"} if bild["bf"] else bild
+
+    @staticmethod
+    def _darf(einheit: dict[str, Any], bf: bool) -> bool:
+        """Welche Einheit zu einer Übung und welche zu einem echten Einsatz gehören kann."""
+        return einheit["art"] in ARTEN_UEBUNG if bf else einheit["art"] != ART_BF
 
     @callback
     def _einheiten_neu(self) -> None:
@@ -276,17 +319,17 @@ class Zentrale:
             "dispo": dispo,
             "einheiten": self.einheiten(dispo),
             "einsaetze": [
-                self.zeige(e)
+                self.zeige(e) if dispo else self._fuers_tablet(self.zeige(e))
                 for e in self.daten["einsaetze"].values()
                 if (not e["erledigt"] or not _vor(e["erledigt"], ERLEDIGT_SICHTBAR))
-                and (dispo or not (e["bf"] or e["plan"]))
+                and (dispo or self._fuer_tablets(e))
             ],
             "rueckmeldungen": self.daten["rueckmeldungen"],
             "postfach": self.postfach,
             "geraete": self.melder.geraete() if dispo else [],
+            "bf": self.daten["bf"],
             **(
                 {
-                    "bf": self.daten["bf"],
                     "monitor": self.monitor.zustand(),
                     "einstellungen": self.einstellungen_zeigen(),
                 }
@@ -332,11 +375,16 @@ class Zentrale:
 
     def zeige(self, einsatz: dict[str, Any]) -> dict[str, Any]:
         """Einsatz für die Karten in HA."""
-        return {
+        aus = {
             **einsatz,
             "stand": self.stand(einsatz),
             "text_automatisch": self._text_extern(einsatz, eigener=False),
         }
+        if einsatz["bf"]:
+            # Tablets kennen die Übungseinheiten nicht, deshalb stehen die Namen dabei.
+            aus["zuweisungen"] = [{**z, "name": self._name(z)} for z in einsatz["zuweisungen"]]
+            aus["verlauf"] = [{**v, "name": self._name(v)} if "e" in v else v for v in einsatz["verlauf"]]
+        return aus
 
     @callback
     def hinweis_senden(self, text: str, rot: bool = False) -> None:
@@ -382,11 +430,6 @@ class Zentrale:
         self._sende("einstellungen", einstellungen=self.einstellungen_zeigen())
         self.monitor_neu()
 
-    async def _adressen_laden(self) -> None:
-        """Lokale Adressdatei einlesen und den Karten sagen, ob es sie gibt."""
-        await self.adressen.lokal()
-        self._sende("einstellungen", einstellungen=self.einstellungen_zeigen())
-
     @callback
     def monitor_neu(self) -> None:
         """Zustand des Alarmmonitors an die Karten geben."""
@@ -425,7 +468,20 @@ class Zentrale:
         if self.daten["bf"]["pause"] or (nur_wenn_aktiv and not self._bf_aktiv()):
             return
         self.daten["bf"]["pause"] = {"seit": jetzt(), "grund": _kurz(grund, 120)}
+        # Fahrzeug-Tablets sollen jetzt nicht weiter wegen einer Übung rufen.
+        for e, z in self._uebung_wartet():
+            self.melder.weg(e, z)
         self._bf_neu()
+
+    def _uebung_wartet(self) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+        """Zuweisungen in laufenden Übungen, auf die noch niemand geantwortet hat."""
+        return [
+            (e, z)
+            for e in self._bf_einsaetze()
+            if not e["erledigt"]
+            for z in e["zuweisungen"]
+            if self.wartet(z)
+        ]
 
     @callback
     def bf_fortsetzen(self) -> None:
@@ -434,7 +490,11 @@ class Zentrale:
             return
         self._plan_verpasst(timedelta(0), nur_bf=True)
         self.daten["bf"]["pause"] = None
+        # Wer vor der Unterbrechung nicht geantwortet hatte, wird neu gerufen.
+        for _, z in self._uebung_wartet():
+            z["meldung"] = None
         self._bf_neu()
+        self.melder.anstossen()
 
     def _bf_neu(self) -> None:
         self._plan_stellen()
@@ -444,6 +504,7 @@ class Zentrale:
     @callback
     def bf_beenden(self, loeschen: bool, von: str) -> None:
         """Alle Links sperren, offene Übungseinsätze schließen oder alle gelaufenen löschen."""
+        uebungen = {e["id"] for e in self._bf_einsaetze()}
         for e in self._bf_einsaetze():
             if e["plan"]:
                 continue
@@ -458,6 +519,12 @@ class Zentrale:
                         z["aktiv"] = False
                 u.update(status=2, status_zeit=None, einsatz=None, sprechwunsch=None)
                 self._abmelden(u["id"])
+                continue
+            # Eigene Fahrzeuge, die zuletzt in einer Übung gebunden waren, sind wieder frei.
+            if u["einsatz"] in uebungen:
+                u.update(status=2, status_zeit=jetzt(), einsatz=None)
+            if u["sprechwunsch"] and u["sprechwunsch"].get("einsatz") in uebungen:
+                u["sprechwunsch"] = None
         self.daten["bf"]["pause"] = None
         self._einheiten_neu()
         self._bf_neu()
@@ -526,11 +593,7 @@ class Zentrale:
         self._einsatz_neu(e)
         self._plan_stellen()
         self._melde_neu(e)
-        da = [
-            k
-            for k in plan["einheiten"]
-            if (u := self.einheit_oder_nichts(k)) and (u["art"] == ART_BF) == e["bf"]
-        ]
+        da = [k for k in plan["einheiten"] if (u := self.einheit_oder_nichts(k)) and self._darf(u, e["bf"])]
         if da:
             self.zuweisen(kennung, da, von, durchsage=plan["durchsage"])
         elif plan["durchsage"]:
@@ -782,13 +845,16 @@ class Zentrale:
         return self.einstellungen["auto_bf" if bf else "auto_echt"]
 
     def _passende(self, einheiten: Iterable[str], bf: bool) -> list[str]:
-        """Übungseinheiten nur zu Übungen, alle anderen nur zu echten Einsätzen."""
+        """Zu Übungen nur Übungseinheiten und eigene Fahrzeuge, zu echten Einsätzen nie Übungseinheiten."""
         aus = []
         for k in dict.fromkeys(einheiten):
             u = self._einheit(k)
-            if (u["art"] == ART_BF) != bf:
+            if not self._darf(u, bf):
                 raise Fehler(
-                    f"„{u['name']}“ gehört {'nicht ' if bf else ''}zum Berufsfeuerwehrtag und passt hier nicht"
+                    f"„{u['name']}“ kann an einer Übung nicht teilnehmen. "
+                    "Möglich sind Übungseinheiten und die eigenen Fahrzeuge."
+                    if bf
+                    else f"„{u['name']}“ gehört zum Berufsfeuerwehrtag und passt hier nicht"
                 )
             aus.append(u["id"])
         return aus
@@ -1527,6 +1593,7 @@ class Zentrale:
                     "adresse": ohne_melder(e["adresse"]),
                     "objekt": ohne_melder(e["objekt"]),
                     "text": self._text_extern(e),
+                    "uebung": e["bf"],
                     "geo": e["geo"],
                     "ansage": self._ansage(e),
                     "zeit": e["zeit"],
@@ -1555,7 +1622,8 @@ class Zentrale:
             "bf": einheit["art"] == ART_BF,
             "lesen": wer.lesen,
             "offen": wer.offen,
-            "pause": einheit["art"] == ART_BF and bool(self.daten["bf"]["pause"]),
+            "pause": bool(self.daten["bf"]["pause"])
+            and (einheit["art"] == ART_BF or any(x["uebung"] for x in einsaetze)),
         }
         aus["summe"] = hashlib.sha256(json.dumps(aus, sort_keys=True).encode()).hexdigest()[:16]
         return aus

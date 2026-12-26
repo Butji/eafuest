@@ -19,7 +19,13 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
-from .const import ART_FAHRZEUG, MELDUNG_ALLE_SEKUNDEN, MELDUNG_HOECHSTENS, MELDUNG_ZIEL
+from .const import (
+    ART_FAHRZEUG,
+    MELDUNG_ALLE_SEKUNDEN,
+    MELDUNG_HOECHSTENS,
+    MELDUNG_ZIEL,
+    UEBUNG_VORSATZ,
+)
 
 if TYPE_CHECKING:
     from .zentrale import Zentrale
@@ -127,6 +133,8 @@ class Melder:
             jetzt = dt_util.utcnow()
             faellig: dict[str, list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]] = {}
             for e in self._z.daten["einsaetze"].values():
+                if e["bf"] and self._z.daten["bf"]["pause"]:
+                    continue  # unterbrochene Übung: kein Tablet ruft
                 for z in e["zuweisungen"] if not e["erledigt"] else ():
                     if not self._z.wartet(z):
                         continue
@@ -150,7 +158,7 @@ class Melder:
             anzahl = (z.get("meldung") or {"anzahl": 0})["anzahl"] + 1
             ok = await self._alarm(
                 geraet,
-                f"EAFüSt: {e['stichwort']}",
+                f"{UEBUNG_VORSATZ if e['bf'] else 'EAFüSt: '}{e['stichwort']}",
                 "\n".join(
                     t for t in (e["adresse"], e["alarmtext"] if e["alarmtext"] != e["stichwort"] else "") if t
                 )[:400]
@@ -179,9 +187,10 @@ class Melder:
         if len(liste) == 1:
             e = liste[0][0]
             ort = re.sub(r"\b\d{5}\s+", "", e["adresse"])
-            await self._ansage(
-                geraet, f"Nicht zeitkritischer Einsatz. {e['stichwort']}. {ort}. Bitte antworten."
-            )
+            art = "Übung" if e["bf"] else "Nicht zeitkritischer Einsatz"
+            await self._ansage(geraet, f"{art}. {e['stichwort']}. {ort}. Bitte antworten.")
+        elif all(e["bf"] for e, _, _ in liste):
+            await self._ansage(geraet, f"{len(liste)} Übungseinsätze warten auf Antwort.")
         else:
             await self._ansage(geraet, f"{len(liste)} nicht zeitkritische Einsätze warten auf Antwort.")
 
@@ -195,7 +204,7 @@ class Melder:
             aufgabe = self._sende(
                 m["geraet"],
                 f"{e['stichwort']}, {e['adresse']}".strip(", "),
-                "EAFüSt: Einsatz zurückgezogen",
+                f"{UEBUNG_VORSATZ if e['bf'] else 'EAFüSt: '}Einsatz zurückgezogen",
                 tag=tag,
                 channel="EAFüSt",
                 importance="high",

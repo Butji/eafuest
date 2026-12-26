@@ -43,8 +43,10 @@ Alle Karten für Ansichten vom Typ „Panel“.
 
 ## Berufsfeuerwehrtag
 
-- Einheiten der Gruppe „BF-Tag“ gibt es nur im Übungsbereich. Sie lassen sich keinem echten Einsatz zuweisen, echte Einheiten keinem Übungseinsatz.
-- Übungseinsätze und geplante Einsätze gehen nur an Konten, die disponieren dürfen. Fahrzeug-Tablets bekommen sie nicht, die Sensoren zählen sie nicht.
+- Einheiten der Gruppe „BF-Tag“ gibt es nur im Übungsbereich. Sie lassen sich keinem echten Einsatz zuweisen.
+- An einer Übung können neben den Übungseinheiten die eigenen Fahrzeuge teilnehmen, Außenorte und externe Kräfte nicht. Ein ausgewähltes Fahrzeug bekommt den Übungsalarm wie einen Einsatz aufs Tablet, mit kritischer Meldung und Antwort. Stichwort, Meldung und Ansage tragen den Vorsatz „ÜBUNG“.
+- Alle anderen Tablets bekommen Übungseinsätze nicht, geplante Einsätze bekommt kein Tablet. Die Sensoren zählen Übungen nicht.
+- Ist die Übung unterbrochen, ruft kein Tablet mehr wegen einer Übung. Beim Fortsetzen werden unbeantwortete Übungsalarme neu gemeldet.
 - Je Einheit ein Link für den Einheitsführer (Status, Rückmeldungen, Fotos) und bis zu zwölf Nur-Lese-Links. Ob ein Passwort verlangt wird, ist je Link wählbar. Ohne Passwort geht es nur hier, nie bei echten Einheiten.
 - Löst Home Assistant das Ereignis `fe2_alarm` aus (echter Alarm), wird die Übung unterbrochen: Geplantes wird nicht alarmiert, automatische Durchsagen bleiben zehn Minuten aus.
 - „BF-Tag beenden“ sperrt alle Links der Übungseinheiten.

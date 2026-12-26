@@ -4,7 +4,7 @@
 // eafuest-anleitung.js: Anleitungen. Daten kommen aus der Integration „EAFüSt“ (GitHub Butji/eafuest).
 // Quelle: Ordner „quelle“ im Repository, zusammengesetzt mit bauen.py.
 (() => {
-const VERSION = "0.4.0";
+const VERSION = "0.4.1";
 // Gemeinsamer Teil: Einsatzliste einer Einheit mit Status und Rückmeldungen.
 // Wird von bauen.py in die externe Seite und in die Karten für Home Assistant eingesetzt.
 const EAF = (() => {
@@ -111,7 +111,7 @@ const CSS = `.eaf { --rot: #c62828; --gruen: #2e7d32; --blau: #1565c0; --gelb: #
 .eaf .einsatz { background: var(--eaf-karte); border-radius: 20px; margin-bottom: 12px; overflow: hidden; } .eaf .einsatz.fertig { opacity: .75; }
 .eaf .einsatz .kopf { display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left; background: none; padding: 14px 16px; border-radius: 20px; }
 .eaf .was { flex: 1; min-width: 0; overflow-wrap: anywhere; } .eaf .was strong { display: block; font-size: 18px; line-height: 1.25; } .eaf .was small { display: block; color: var(--eaf-leise); margin-top: 2px; }
-.eaf .zeit { color: var(--eaf-leise); font-size: 14px; white-space: nowrap; } .eaf .neumarke { font-style: normal; background: var(--rot); color: #fff; border-radius: 7px; padding: 1px 7px; font-size: 13px; vertical-align: 2px; }
+.eaf .zeit { color: var(--eaf-leise); font-size: 14px; white-space: nowrap; } .eaf .uebmarke { font-style: normal; font-weight: 700; background: #ffc400; color: #1b1d21; border-radius: 7px; padding: 1px 7px; font-size: 13px; vertical-align: 2px; } .eaf .neumarke { font-style: normal; background: var(--rot); color: #fff; border-radius: 7px; padding: 1px 7px; font-size: 13px; vertical-align: 2px; }
 .eaf .rumpf { padding: 0 16px 16px; } .eaf .text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 12px; font-size: 17px; }
 .eaf dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0 0 12px; } .eaf dt { color: var(--eaf-leise); } .eaf dd { margin: 0; overflow-wrap: anywhere; }
 .eaf .navi { display: flex; align-items: center; justify-content: center; min-height: 52px; border-radius: 14px; background: var(--blau); color: #fff; text-decoration: none; font-weight: 600; }
@@ -229,6 +229,9 @@ let t = this._w.querySelector(".eaf-toast"); if (!t) { t = document.createElemen
 t.textContent = text; t.classList.toggle("rot", !!rot); t.hidden = false; clearTimeout(this._tt); this._tt = setTimeout(() => { t.hidden = true; }, rot ? 8000 : 3500);
 }
 /*LEITSTELLE>*/
+// Wer zur Auswahl steht: beim BF-Tag die Übungseinheiten und die eigenen Fahrzeuge. Je Gruppe: Art, Titel, Einheiten, Hinweis
+gruppen(d) { return (this.bf ? ["bf", "fahrzeug"] : ["fahrzeug", "ort", "extern"]).map((a) => [a, ARTEN[a], d.einheiten.filter((x) => x.art === a), this.bf && a === "fahrzeug" ? '<p class="leise">Ausgewählte Fahrzeuge bekommen den Übungsalarm aufs Tablet, mit Ton und Antwort, gekennzeichnet als Übung.</p>' : ""]).filter((g) => g[2].length); }
+belegt(d, x) { const f = lage(d, x.id, !this.bf); return f ? (this.bf ? " · echter Einsatz" : " · in Übung") : ""; }
 anleitung(wo) { frage(this._w, `<div class="kopfz"><h2>Anleitung</h2><button data-w="">Schließen</button></div>${window.EAF_HILFE ? window.EAF_HILFE.dispo(wo, this.bf) : "<p>Die Anleitung lädt noch. Bitte gleich noch einmal öffnen.</p>"}`, "gross"); }
 // Festes Fenster: tun(Knopfdaten, feld, fenster, knopf) schließt mit true.
 form(html, tun, gross) {
@@ -244,7 +247,8 @@ catch (e) { this.toast(e.message || "Das hat nicht geklappt", true); return fals
 }
 }
 const einheit = (d, z) => d.einheiten.find((x) => x.id === z.e) || { id: z.e, name: z.name || "Gelöschte Einheit", art: "extern", status: 2 };
-const lage = (d, k) => { let offen = 0; for (const e of d.einsaetze.values()) if (e.stand !== "erledigt" && e.zuweisungen.some((z) => z.e === k && z.status !== FERTIG && !nein(z))) offen++; return offen; };
+// bf: nur Übungen (true) oder nur echte Einsätze (false) zählen, ohne Angabe beide
+const lage = (d, k, bf) => { let offen = 0; for (const e of d.einsaetze.values()) if ((bf === undefined || !!e.bf === bf) && e.stand !== "erledigt" && e.zuweisungen.some((z) => z.e === k && z.status !== FERTIG && !nein(z))) offen++; return offen; };
 const kopieren = async (text) => {
 try { await navigator.clipboard.writeText(text); return true; } catch (e) {
 const t = document.createElement("textarea"); t.value = text; t.style.cssText = "position:fixed;opacity:0"; document.body.append(t); t.select();
@@ -289,7 +293,9 @@ leer(t) { this._w.querySelector(".wuensche").innerHTML = `<p class="leer">${esc(
 eingang(e) { if (!!e.bf === this.bf) signal(2); }
 absage(e, z) { if (!!e.bf !== this.bf) return; signal(3); this.toast(`${einheit(quelle.d, z).name}: nicht möglich${z.antwort.grund ? ` (${z.antwort.grund})` : ""}, ${e.stichwort}`, true); }
 dispoHinweis(t, rot) { this.toast(t, rot); }
-wunsch(e) { if ((e.art === "bf") === this.bf) signal(e.sprechwunsch.status === 0 ? 4 : 1); }
+// Sprechwünsche eigener Fahrzeuge stehen immer bei den echten Einsätzen, aus einer Übung zusätzlich beim BF-Tag.
+wunschHier(d, e) { const x = e.sprechwunsch && d.einsaetze.get(e.sprechwunsch.einsatz); return this.bf ? e.art === "bf" || !!(x && x.bf) : e.art !== "bf"; }
+wunsch(e) { if (this.wunschHier(quelle.d, e)) signal(e.sprechwunsch.status === 0 ? 4 : 1); }
 setze(el, html) { if (el._h !== html) { el._h = html; el.innerHTML = html; } }
 zeichnen(d) {
 const $ = (s) => this._w.querySelector(s);
@@ -301,7 +307,7 @@ if (!this.bf) post.className = "post" + (!p.aktiv ? " aus" : p.ok === false ? " 
 if (!this.bf) post.textContent = !p.aktiv ? "Kein Postfach eingerichtet" : p.ok === false ? `Postfach gestört: ${p.fehler}` : p.geprueft ? `Postfach geprüft ${uhr(p.geprueft)}` : "Postfach wird geprüft …";
 const mo = d.monitor, mk = $("[data-a=monitor]"), man = !!(mo && mo.offen && mo.bereich === (this.bf ? "bf" : "echt"));
 mk.hidden = !mo; mk.classList.toggle("gruen", man); mk.textContent = man ? (mo.laeuft ? "Alarmmonitor: an" : "Alarmmonitor: startet …") : "Auf Alarmmonitor zeigen";
-this.setze($(".wuensche"), this.lagehinweise(d) + this.einheiten(d).filter((e) => e.sprechwunsch).map((e) => { const x = d.einsaetze.get(e.sprechwunsch.einsatz); return `<div class="wunsch${e.sprechwunsch.status === 0 ? " dringend" : ""}"><b class="marke s${e.sprechwunsch.status}">${e.sprechwunsch.status}</b><span><b>${esc(e.name)}</b> · ${STATUS[e.sprechwunsch.status]} · ${wann(e.sprechwunsch.zeit)}${x ? `<br>${esc(x.stichwort)}, ${esc(x.adresse)}` : ""}</span><button data-q="${esc(e.id)}">Erledigt</button></div>`; }).join("") + this.offeneAntworten(d));
+this.setze($(".wuensche"), this.lagehinweise(d) + d.einheiten.filter((e) => e.sprechwunsch && this.wunschHier(d, e)).map((e) => { const x = d.einsaetze.get(e.sprechwunsch.einsatz); return `<div class="wunsch${e.sprechwunsch.status === 0 ? " dringend" : ""}"><b class="marke s${e.sprechwunsch.status}">${e.sprechwunsch.status}</b><span><b>${esc(e.name)}</b> · ${STATUS[e.sprechwunsch.status]} · ${wann(e.sprechwunsch.zeit)}${x ? `<br>${x.bf && !this.bf ? "Übung: " : ""}${esc(x.stichwort)}, ${esc(x.adresse)}` : ""}</span><button data-q="${esc(e.id)}">Erledigt</button></div>`; }).join("") + this.offeneAntworten(d));
 const alle = [...d.einsaetze.values()].filter((e) => !!e.bf === this.bf), gepl = alle.filter((e) => e.stand === "geplant").sort((a, b) => (a.plan.zeit || "z").localeCompare(b.plan.zeit || "z")), neu = alle.filter((e) => e.stand === "neu").sort((a, b) => a.zeit.localeCompare(b.zeit));
 const lauf = alle.filter((e) => ["zugewiesen", "anfahrt", "vor_ort"].includes(e.stand)).sort((a, b) => a.zeit.localeCompare(b.zeit));
 const erl = alle.filter((e) => e.stand === "erledigt").sort((a, b) => b.erledigt.localeCompare(a.erledigt));
@@ -316,7 +322,7 @@ ${neu.filter((e) => !this._ort || (e.ort || "Ohne Ort") === this._ort).map((e) =
 ${gepl.length ? `<header><h2>Geplant</h2><span class="zahl ruhig">${gepl.length}</span></header>${gepl.map((e) => this.geplant(d, e)).join("")}` : this.bf ? '<header><h2>Geplant</h2></header><p class="leise">Einsätze lassen sich vorher anlegen und später per Knopf oder zur Uhrzeit alarmieren.</p>' : ""}`);
 const l = this._zeig === "erledigt" ? erl : lauf;
 this.setze($('[data-sp="laufend"]'), `<header><h2>${this._zeig === "erledigt" ? "Erledigt" : "In Arbeit"}</h2><span class="zahl ruhig">${l.length}</span><button data-a="umschalten">${this._zeig === "erledigt" ? "In Arbeit zeigen" : `Erledigte (${erl.length})`}</button></header>${l.map((e) => this.karte(d, e)).join("") || `<p class="leer">${this._zeig === "erledigt" ? "In den letzten 48 Stunden wurde nichts erledigt." : "Kein Einsatz in Arbeit."}</p>`}`);
-this.setze($('[data-sp="einheiten"]'), (this.bf && !this.einheiten(d).length ? '<header><h2>Einheiten</h2></header><p class="leise">Noch keine angelegt.</p><button class="blau" data-a="bfeinheiten">Einheiten und Links</button>' : "") + Object.entries(ARTEN).map(([a, t]) => { const x = this.einheiten(d).filter((e) => e.art === a); return x.length ? `<header><h2>${t}</h2></header>${x.map((e) => { const n = lage(d, e.id); return `<button class="eh" data-einheit="${esc(e.id)}">${marke(e.status)}<span>${esc(e.name)}<br><small>${n ? `${n} offene${n === 1 ? "r Einsatz" : " Einsätze"}` : "kein Einsatz"}</small></span></button>`; }).join("")}` : ""; }).join(""));
+this.setze($('[data-sp="einheiten"]'), (this.bf && !this.einheiten(d).length ? '<header><h2>Einheiten</h2></header><p class="leise">Noch keine angelegt.</p><button class="blau" data-a="bfeinheiten">Einheiten und Links</button>' : "") + this.gruppen(d).map(([a, t, l]) => { const x = this.bf && a === "fahrzeug" ? l.filter((e) => lage(d, e.id, true)) : l; return x.length ? `<header><h2>${t}</h2></header>${x.map((e) => { const n = lage(d, e.id, this.bf); return `<button class="eh" data-einheit="${esc(e.id)}">${marke(e.status)}<span>${esc(e.name)}<br><small>${n ? `${n} offene${n === 1 ? "r Einsatz" : " Einsätze"}` : "kein Einsatz"}${this.belegt(d, e)}</small></span></button>`; }).join("")}` : ""; }).join(""));
 if (this._offen) this._offen();
 }
 // Echter Alarm und unterbrochene Übung
@@ -427,10 +433,10 @@ const ein = quelle.d.einstellungen || {}; let ansage = !!ein[this.bf ? "auto_bf"
 const an = new Set(e0.zuweisungen.filter((z) => !nein(z)).map((z) => z.e)), ab = new Set(e0.zuweisungen.filter(nein).map((z) => z.e));
 this.fenster(() => {
 const d = quelle.d, e = d.einsaetze.get(k); if (!e) return null;
-const vor = this.einheiten(d).find((x) => !this.bf && x.art !== "fahrzeug" && e.ort && x.name.toLowerCase().includes(e.ort.toLowerCase()));
-const knopf = (x, v) => { const n = lage(d, x.id); return `<button data-e="${esc(x.id)}" class="${an.has(x.id) ? "an" : ""}${v ? " vor" : ""}" aria-pressed="${an.has(x.id)}">${marke(x.status, true)}<span>${esc(x.name)}<small>${ab.has(x.id) ? "hat abgelehnt" : n ? `${n} offen` : x.status === 6 ? "nicht bereit" : "frei"}</small></span></button>`; };
+const vor = this.bf ? null : d.einheiten.find((x) => (x.art === "ort" || x.art === "extern") && e.ort && x.name.toLowerCase().includes(e.ort.toLowerCase()));
+const knopf = (x, v) => { const n = lage(d, x.id, this.bf); return `<button data-e="${esc(x.id)}" class="${an.has(x.id) ? "an" : ""}${v ? " vor" : ""}" aria-pressed="${an.has(x.id)}">${marke(x.status, true)}<span>${esc(x.name)}<small>${ab.has(x.id) ? "hat abgelehnt" : (n ? `${n} offen` : x.status === 6 ? "nicht bereit" : "frei") + this.belegt(d, x)}</small></span></button>`; };
 return `<h2>Zuweisen</h2><p><b>${esc(e.stichwort)}</b><br>${esc(e.adresse)}</p>${aao(e)}${vor ? `<h3>Zuständiger Ort</h3><div class="wahl">${knopf(vor, true)}</div>` : ""}
-${Object.entries(ARTEN).map(([a, t]) => { const l = this.einheiten(d).filter((x) => x.art === a && x !== vor); return l.length ? `<h3>${t}</h3><div class="wahl">${l.map((x) => knopf(x)).join("")}</div>` : ""; }).join("")}
+${this.gruppen(d).map(([, t, l0, h]) => { const l = l0.filter((x) => x !== vor); return l.length ? `<h3>${t}</h3><div class="wahl">${l.map((x) => knopf(x)).join("")}</div>${h}` : ""; }).join("")}
 ${d.einstellungen && !ein.fehlt ? `<h3>Gerätehaus</h3><div class="wahl"><button data-ds="1" class="${ansage ? "an" : ""}" aria-pressed="${ansage}"><span>Alarmtext durchsagen<small>${ansage ? "ja" : "nein"}</small></span></button></div>` : ""}
 <div class="reihe"><button data-zu>Abbrechen</button><button class="blau" data-ok="1">Zuweisen${an.size ? ` (${an.size})` : ""}</button></div>`;
 }, async (x, _d, malen) => {
@@ -505,7 +511,7 @@ this.fenster(() => {
 const d = quelle.d, x = d.einheiten.find((y) => y.id === u); if (!x) return null;
 const l = [...d.einsaetze.values()].filter((e) => e.stand !== "erledigt" && e.zuweisungen.some((z) => z.e === u && z.status !== FERTIG && !nein(z)));
 return `<div class="kopfz"><h2>${esc(x.name)}</h2><button data-zu>Schließen</button></div><div class="zf">${marke(x.status)}<span>${STATUS[x.status]}${x.status_zeit ? `<small>seit ${wann(x.status_zeit)}</small>` : ""}</span><button data-st="1">Status ändern</button></div>
-<h3>Offene Einsätze</h3>${l.map((e) => `<div class="zf">${marke(e.zuweisungen.find((z) => z.e === u).status)}<span>${esc(e.stichwort)}<small>${esc(e.adresse)}</small></span><button data-oe="${esc(e.id)}">Öffnen</button></div>`).join("") || '<p class="leise">Kein offener Einsatz.</p>'}`;
+<h3>Offene Einsätze</h3>${l.map((e) => `<div class="zf">${marke(e.zuweisungen.find((z) => z.e === u).status)}<span>${!!e.bf === this.bf ? "" : e.bf ? "Übung: " : "Echter Einsatz: "}${esc(e.stichwort)}<small>${esc(e.adresse)}</small></span><button data-oe="${esc(e.id)}">Öffnen</button></div>`).join("") || '<p class="leise">Kein offener Einsatz.</p>'}`;
 }, async (x) => { if (x.st) this.melden(u, null); if (x.oe) this.einsatz(x.oe); return false; });
 }
 felder(e, vorlage) { if (window.EAF_ANLEGEN) window.EAF_ANLEGEN(this, e, vorlage); else this.toast("Das Formular lädt noch, bitte gleich noch einmal", true); }

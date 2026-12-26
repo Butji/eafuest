@@ -24,7 +24,7 @@ S("3. Einsätze planen", "<p><b>Einsatz anlegen</b>, Einheiten wählen, Uhrzeit 
 S("4. Ton prüfen", "<p>Auf jedem Gerät einmal auf die Seite tippen. Zur Probe einen Einsatz „Probealarm“ schicken.</p>"),
 S("5. Loslegen", "<p><b>Auf Alarmmonitor zeigen</b> drücken. Bei jedem Alarm erscheint der Einsatz dort groß, mit Gong und Durchsage.</p>"),
 S("6. Beenden", "<p><b>Mehr</b>, <b>BF-Tag beenden</b>. Alle Links sind danach gesperrt.</p>"))
-+ W("<b>Übung und Einsatzbetrieb sind getrennt.</b> Übungseinsätze erscheinen nie auf den Fahrzeug-Tablets. Kommt ein echter Alarm über Alamos, wird die Übung unterbrochen: Nichts Geplantes wird alarmiert, bis hier jemand auf <b>Fortsetzen</b> tippt."), true)
++ W("<b>Übung und Einsatzbetrieb sind getrennt.</b> Eigene Fahrzeuge bekommen einen Übungsalarm nur, wenn ihr sie dafür auswählt. Auf ihrem Tablet steht dann <b>ÜBUNG</b> davor, in der Meldung und in der Ansage auch. Kommt ein echter Alarm über Alamos, wird die Übung unterbrochen: Nichts Geplantes wird alarmiert und kein Tablet ruft mehr wegen der Übung, bis hier jemand auf <b>Fortsetzen</b> tippt."), true)
 + planen + adresse + monitor;
 const dispo = (wo, ueb) => ueb ? bftag() : T("Einsatz verteilen", G(
 S("1. Neuer Einsatz", "<p>Einsatzmails erscheinen von selbst links unter <b>Neu</b>. Ohne Mail: <b>Einsatz anlegen</b> oder <b>PDF einlesen</b>. Beim Stichwort steht dann, was die AAO fordert.</p>"),

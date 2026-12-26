@@ -7,7 +7,7 @@ Nur wenn dort nichts steht und es eingeschaltet ist, beim freien Dienst Photon i
 from __future__ import annotations
 
 from collections import OrderedDict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 import logging
 from pathlib import Path
 import time
@@ -88,6 +88,7 @@ class Adressen:
         self._bestand: adressen_lokal.Bestand | None = None
         self._stand: tuple[str, float] | None = None
         self._geprueft = 0.0
+        self.geaendert: Callable[[], None] | None = None  # wird gerufen, wenn eine andere Datei gilt
 
     # --- lokal ---------------------------------------------------------------------------
 
@@ -111,12 +112,15 @@ class Adressen:
         if time.monotonic() - self._geprueft > 60 or self._geprueft == 0.0:
             self._geprueft = time.monotonic()
             sensor = self.hass.states.get(SENSOR)
+            alt = self._stand
             try:
                 self._stand, self._bestand = await self.hass.async_add_executor_job(
                     self._laden, sensor.attributes.get("datei") if sensor else None
                 )
             except OSError as err:
                 _LOGGER.warning("Lokale Adressdatei nicht lesbar: %s", err)
+            if self._stand != alt and self.geaendert:
+                self.geaendert()
         return self._bestand
 
     # --- Internet --------------------------------------------------------------------------

@@ -6,6 +6,7 @@ const KSTIL = `<style>.ko { position: relative; height: 260px; border-radius: 16
 const STIL = `<style>
   .at { border-radius: 14px; background: var(--eaf-feld); overflow: hidden; } .at button { display: block; width: 100%; text-align: left; background: none; border-radius: 0; min-height: 46px; padding: 8px 14px; border-bottom: 1px solid var(--eaf-linie); } .at button small { display: block; color: var(--eaf-leise); }
   .ks { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--eaf-leise); font-size: 14px; min-height: 40px; } .ks span { flex: 1 1 200px; } .ks button { min-height: 40px; padding: 4px 12px; color: var(--eaf-text); }
+  .gr { margin: 10px 0 6px; } [data-einheiten] > :first-child { margin-top: 0; }
   .drei { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; } .drei .an { background: var(--blau); color: #fff; } .drei input { grid-column: span 2; }
 </style>`;
 const PIN = '<svg viewBox="0 0 34 46" aria-hidden="true"><path d="M17 1C8.200 1 1.500 7.800 1.500 16.300 1.500 27.500 17 45 17 45s15.500-17.500 15.500-28.700C32.500 7.800 25.800 1 17 1z" fill="#c62828" stroke="#fff" stroke-width="2"/><circle cx="17" cy="16.500" r="6" fill="#fff"/></svg>';
@@ -72,7 +73,7 @@ const anlegen = (wirt, e, vorlage) => {
       ${feld("objekt", "Objekt")}${feld("beschreibung", "Art")}<label>Text<textarea data-feld="alarmtext" rows="4" maxlength="4000">${esc(v.alarmtext || "")}</textarea></label>
       ${e && !plan ? `<label>Text für externe Kräfte. Beschriftete Meldernamen und Telefonnummern sind schon entfernt.<textarea data-feld="extern" rows="4" maxlength="4000">${esc(e.text_extern ?? e.text_automatisch)}</textarea></label>` : ""}
       ${neuteil ? `<label>Eigener Text für Durchsage und Vorlesen. Leer: Stichwort, Adresse und Text.<textarea data-feld="ansage" rows="2" maxlength="600">${esc(v.ansage || "")}</textarea></label>` : ""}</div>
-      ${planbar ? '<h3>Einheiten</h3><div class="wahl" data-einheiten></div><h3>Wann alarmieren?</h3><div class="drei" data-wann></div>' : ""}
+      ${planbar ? '<h3>Einheiten</h3><div data-einheiten></div><h3>Wann alarmieren?</h3><div class="drei" data-wann></div>' : ""}
       <div class="reihe"><button data-zu>Abbrechen</button><button class="blau" data-ok="1">Speichern</button></div>`,
   async (x, w, dlg2) => {
     if (x.u) { if (an.has(x.u)) an.delete(x.u); else an.add(x.u); malen(); return false; }
@@ -104,8 +105,8 @@ const anlegen = (wirt, e, vorlage) => {
 
   function malen() {
     if (!planbar) return;
-    const l = wirt.einheiten(quelle.d);
-    $("[data-einheiten]").innerHTML = l.map((u) => `<button data-u="${esc(u.id)}" class="${an.has(u.id) ? "an" : ""}" aria-pressed="${an.has(u.id)}">${marke(u.status, true)}<span>${esc(u.name)}${u.info ? `<small>${esc(u.info)}</small>` : ""}</span></button>`).join("") || `<p class="leise">Noch keine Einheit angelegt. Das geht auch später.</p>`;
+    const g = wirt.gruppen(quelle.d), mehrere = g.length > 1;
+    $("[data-einheiten]").innerHTML = g.map(([, t, l, h]) => `${mehrere ? `<p class="leise gr">${t}</p>` : ""}<div class="wahl">${l.map((u) => { const k = u.info || wirt.belegt(quelle.d, u).slice(3); return `<button data-u="${esc(u.id)}" class="${an.has(u.id) ? "an" : ""}" aria-pressed="${an.has(u.id)}">${marke(u.status, true)}<span>${esc(u.name)}${k ? `<small>${esc(k)}</small>` : ""}</span></button>`; }).join("")}</div>${h}`).join("") || `<p class="leise">Noch keine Einheit angelegt. Das geht auch später.</p>`;
     const zeit = w("zeit") ? w("zeit").value : lokal(start);
     $("[data-wann]").innerHTML = [...(plan ? [] : [["jetzt", an.size ? "Sofort" : "Sofort, später zuweisen"]]), ["knopf", "Später auf Knopfdruck"], ["zeit", "Zu fester Zeit"]].map(([k, t]) => `<button data-wann="${k}" class="${wann === k ? "an" : ""}" aria-pressed="${wann === k}">${t}</button>`).join("")
       + (wann === "zeit" ? `<input type="datetime-local" data-feld="zeit" aria-label="Alarmzeit" value="${zeit}" min="${lokal(Date.now())}">` : "")
