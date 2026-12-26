@@ -137,9 +137,9 @@ const anlegen = (wirt, e, vorlage) => {
     const text = w("adresse").value.trim(), n = ++suche; letzte = text; if (text.length < 4) { liste([]); return; }
     let r; try { r = await quelle.ruf("eafuest/adresse", { text }); } catch (x) { if (n === suche) { liste([]); stand(x.message); } return; }
     if (n !== suche) return;
-    const l = r.treffer, t = l[0]; if (!l.length) { liste([]); if (!geo || geo.art !== "pin") { geo = null; karte.setze(null); } stand(geo ? null : "Adresse nicht gefunden. Pin bitte auf die Karte setzen."); return; }
+    const l = r.treffer, t = l[0]; if (!l.length) { liste([]); if (!geo || geo.art !== "pin") { geo = null; karte.setze(null); } stand(geo ? null : r.quelle === "keine" ? "Es gibt keine Adressdatei zum Suchen. Pin bitte auf die Karte setzen." : "Adresse nicht gefunden. Pin bitte auf die Karte setzen."); return; }
     // Der beste Treffer steht gleich auf der Karte; einen von Hand gesetzten Pin überschreibt nur ein Antippen.
-    if (!geo || geo.art !== "pin") { geo = t.art === "ort" && !t.name ? null : { lat: t.lat, lon: t.lon, art: t.art === "strasse" ? "strasse" : "haus" }; karte.setze(geo || t, true); if (!geo) karte.setze(null); stand(geo ? null : ART.ort); }
+    if (!geo || geo.art !== "pin") { geo = t.art === "ort" && !t.name ? null : { lat: t.lat, lon: t.lon, art: t.art === "strasse" ? "strasse" : "haus" }; karte.setze(geo || t, true); if (!geo) karte.setze(null); stand(!geo ? ART.ort : !t.sicher && l.filter((x) => x.art === "haus").length > 1 ? "Mehrere Adressen passen. Bitte unten auswählen." : null); }
     liste(l.length === 1 && t.adresse === text ? [] : l.slice(0, 5));
   }
   w("adresse").addEventListener("input", () => { clearTimeout(takt); if (w("adresse").value.trim() === letzte) return; takt = setTimeout(finden, 500); });

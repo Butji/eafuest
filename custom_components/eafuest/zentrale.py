@@ -22,7 +22,7 @@ from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .adressen import Adressen, passt
+from .adressen import Adressen
 from .bilder import Bilder, BildFehler
 from .const import (
     ART_BF,
@@ -177,6 +177,7 @@ class Zentrale:
         self.monitor.starten()
         self._sende("geraete", geraete=self.melder.geraete())
         self._sende("einheiten")
+        self.eintrag.async_create_background_task(self.hass, self._adressen_laden(), "eafuest Adressen")
         # Was fällig war, während HA aus war, wird nur kurz danach noch nachgeholt.
         self._plan_verpasst(PLAN_VERPASST)
         self._plan_stellen()
@@ -351,7 +352,7 @@ class Zentrale:
 
     def einstellungen_zeigen(self) -> dict[str, Any]:
         """Für die Karten, mit dem, was an der Durchsage noch fehlt."""
-        return {**self.einstellungen, "fehlt": self.durchsage.bereit()}
+        return {**self.einstellungen, "fehlt": self.durchsage.bereit(), "adressen": self.adressen.anzahl}
 
     @callback
     def einstellungen_setzen(self, werte: dict[str, Any], admin: bool) -> None:
@@ -380,6 +381,11 @@ class Zentrale:
         self._merken()
         self._sende("einstellungen", einstellungen=self.einstellungen_zeigen())
         self.monitor_neu()
+
+    async def _adressen_laden(self) -> None:
+        """Lokale Adressdatei einlesen und den Karten sagen, ob es sie gibt."""
+        await self.adressen.lokal()
+        self._sende("einstellungen", einstellungen=self.einstellungen_zeigen())
 
     @callback
     def monitor_neu(self) -> None:
@@ -578,16 +584,18 @@ class Zentrale:
     @callback
     def _ort_suchen(self, e: dict[str, Any]) -> None:
         """Pin zu einer Adresse ohne Koordinaten im Hintergrund ergänzen."""
-        if e["geo"] or not e["adresse"] or not self.einstellungen["adressen_auto"]:
+        if e["geo"] or not e["adresse"]:
             return
         adresse = e["adresse"]
 
         async def los() -> None:
             try:
-                treffer = await self.adressen.suchen(adresse, self.ortsnamen())
+                treffer, _ = await self.adressen.suchen(
+                    adresse, self.ortsnamen(), self.einstellungen["adressen_internet"]
+                )
             except HomeAssistantError:
                 return  # ohne Internet geht es ohne Pin weiter
-            gut = next((t for t in treffer if passt(t, adresse)), None)
+            gut = next((t for t in treffer if t["sicher"]), None)
             if gut and self.daten["einsaetze"].get(e["id"]) is e and e["adresse"] == adresse and not e["geo"]:
                 e["geo"] = {k: gut[k] for k in ("lat", "lon", "art")}
                 self._einsatz_neu(e)

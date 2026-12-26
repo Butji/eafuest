@@ -64,7 +64,11 @@ def _sauber(text: str) -> str:
 def ort_aus(adresse: str) -> str:
     """Ortsteil aus „Straße 1, 95119 Culmitz“."""
     treffer = _PLZ_ORT.search(adresse.strip())
-    return treffer.group(1).strip() if treffer else ""
+    if treffer:
+        return treffer.group(1).strip()
+    # Ohne Postleitzahl: „Straße 1, Ort“
+    hinten = adresse.rsplit(",", 1)[-1].strip() if "," in adresse else ""
+    return hinten if hinten and not any(z.isdigit() for z in hinten) else ""
 
 
 def _stuecke(seite: Any) -> list[_Stueck]:

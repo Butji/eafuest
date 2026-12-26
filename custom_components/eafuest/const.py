@@ -113,8 +113,8 @@ STANDARD_EINSTELLUNGEN: Final = {
     "ziele": [],
     "stimme": None,
     "gong": True,
-    # Adressen aus Einsatzmails ohne Zutun beim Kartendienst im Internet nachschlagen
-    "adressen_auto": False,
+    # Adressen, die in der lokalen Datei fehlen, beim Kartendienst im Internet suchen
+    "adressen_internet": False,
     "auto_bf": True,
     "auto_echt": False,
     "vorspann_bf": "Achtung, Übung. Einsatz für den Berufsfeuerwehrtag.",

@@ -371,11 +371,13 @@ async def _adresse(
     hass: HomeAssistant, z: Zentrale, verbindung: ActiveConnection, msg: dict[str, Any]
 ) -> Any:
     """Adresse zu Koordinaten oder Punkt zu Adresse."""
+    internet = z.einstellungen["adressen_internet"]
     if text := (msg.get("text") or "").strip():
-        return {"treffer": await z.adressen.suchen(text, z.ortsnamen())}
+        treffer, quelle = await z.adressen.suchen(text, z.ortsnamen(), internet)
+        return {"treffer": treffer, "quelle": quelle}
     if "lat" not in msg or "lon" not in msg:
         return {"treffer": []}
-    t = await z.adressen.zu_punkt(msg["lat"], msg["lon"], z.ortsnamen())
+    t = await z.adressen.zu_punkt(msg["lat"], msg["lon"], z.ortsnamen(), internet)
     return {"treffer": [t] if t else []}
 
 

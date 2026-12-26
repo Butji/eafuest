@@ -61,7 +61,9 @@ Gong und Text werden zu einer WAV-Datei zusammengesetzt und mit `media_player.pl
 
 ## Adresssuche
 
-Adressen sucht der freie Dienst Photon (photon.komoot.io, Daten von OpenStreetMap). Übertragen wird nur der Adresstext. Beim Anlegen und Bearbeiten geschieht das beim Tippen, für Einsätze aus Mails nur, wenn der Schalter „Adressen aus Einsatzmails automatisch suchen“ an ist. Ein von Hand gesetzter Pin bleibt, auch wenn die Adresse geändert wird.
+Gesucht wird zuerst ohne Internet in einer Adressdatei unter `www/karte/adressen*.csv`. Das ist die CSV-Ausgabe von Overpass, durch Tabulatoren getrennt, mit den Spalten `@lat, @lon, addr:street, addr:housenumber, addr:place, addr:suburb, addr:city, place, name` (Hausnummern eines Gebiets und dessen Städte und Dörfer als Punkte). Gibt es `sensor.adressen_lokal` mit dem Attribut `datei`, gilt diese Datei, sonst die neueste.
+
+Einsätze aus Mails bekommen ihren Pin von selbst, wenn Straße, Hausnummer und Ort eindeutig passen. Nur mit dem Schalter „Fehlende Adressen im Internet suchen“ fragt die Integration zusätzlich den freien Dienst Photon (photon.komoot.io, Daten von OpenStreetMap). Übertragen wird dann nur der Adresstext. Ein von Hand gesetzter Pin bleibt, auch wenn die Adresse geändert wird.
 
 ## AAO-Hinweis
 
