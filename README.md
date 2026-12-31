@@ -67,9 +67,9 @@ Die externe Seite kann Benachrichtigungen des Browsers nutzen (Web-Push). Die Ei
 
 ## Alarmmonitor
 
-Die Ansicht liegt unter `/eafuest-monitor/<Schlüssel>` und braucht keine Anmeldung. Sie wird nur an direkte Aufrufe von privaten Adressen ausgeliefert, nicht über einen Proxy (Tailscale Funnel und Serve, Fernzugriff). Der Schlüssel im Link hat 192 Bit. Die Karte kommt aus `/local/karte/` (MapLibre und Vektorkacheln), ohne Internet.
+Die Ansicht liegt unter `/eafuest-monitor/<Schlüssel>` und braucht keine Anmeldung. Sie wird nur an direkte Aufrufe von privaten Adressen ausgeliefert, nicht über einen Proxy (Tailscale Funnel und Serve, Fernzugriff). Einzige Ausnahme ist „Access Control“ (ha_rbac) auf demselben Gerät, und nur für Anfragen, die es aus dem eigenen Netz annimmt. Der Schlüssel im Link hat 192 Bit. Die Karte kommt aus `/local/karte/` (MapLibre und Vektorkacheln), ohne Internet.
 
-Geöffnet und geschlossen wird sie über zwei frei wählbare Knöpfe oder Skripte, zum Beispiel Befehle von HASS.Agent („Popup-Fenster (WebView)“ und „Popup-Fenster schließen“). Welche das sind, legt ein Administrator im Fenster „Alarmmonitor und Durchsage“ fest. Dort steht auch die Schritt-für-Schritt-Anleitung. Bei `fe2_alarm` wird die Ansicht geschlossen und nachgefasst, bis sie nicht mehr abgefragt wird. Bis dahin zeigt sie den echten Alarm.
+Geöffnet und geschlossen wird sie über zwei frei wählbare Knöpfe oder Skripte, zum Beispiel Befehle von HASS.Agent („Popup-Fenster (WebView)“ und „Popup-Fenster schließen“). Welche das sind, legt ein Administrator im Fenster „Alarmmonitor und Durchsage“ fest. Dort steht auch die Schritt-für-Schritt-Anleitung. Bei `fe2_alarm` wird die Ansicht geschlossen und nachgefasst, bis sie nicht mehr abgefragt wird. Bis dahin zeigt sie den echten Alarm. Meldet sich die Seite nach dem Öffnen eine Minute lang nicht, wird das Fenster wieder geschlossen, damit es AMweb nicht verdeckt.
 
 ## Durchsage
 

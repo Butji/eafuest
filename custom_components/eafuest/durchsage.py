@@ -176,7 +176,7 @@ class Durchsage:
         try:
             async with self._sperre:
                 ton, dauer = await self._ton(text)
-                basis = lokale_adresse(self.hass)
+                basis = await lokale_adresse(self.hass)
                 jetzt = time.monotonic()
                 self.ablage = {k: v for k, v in self.ablage.items() if v[1] > jetzt}
                 name = secrets.token_urlsafe(24)

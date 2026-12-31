@@ -398,7 +398,7 @@ async def _monitor(
     elif msg["aktion"] == "zu":
         await z.monitor.zu()
     else:
-        link = z.monitor.link()
+        link = await z.monitor.link()
         return {"link": link, "vorschau": link.split("?")[0], "port": hass.http.server_port}
     return None
 

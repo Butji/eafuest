@@ -95,9 +95,9 @@ class Monitor:
             "echt": self.echt(),
         }
 
-    def link(self) -> str:
+    async def link(self) -> str:
         """Lokale Adresse für den PC. Ohne „?pc=1“ ist es dieselbe Ansicht zum Mitschauen."""
-        return f"{lokale_adresse(self.hass)}/{DOMAIN}-monitor/{self.token}?pc=1"
+        return f"{await lokale_adresse(self.hass)}/{DOMAIN}-monitor/{self.token}?pc=1"
 
     async def _druecken(self, entitaet: str) -> None:
         z = self.hass.states.get(entitaet)
@@ -175,12 +175,17 @@ class Monitor:
             "adresse": str(d.get("adresse") or d.get("address") or "")[:200],
         }
         self._z.bf_unterbrechen("Echter Alarm", nur_wenn_aktiv=True)
-        if self._stand["offen"] or self.laeuft:
+        # Auch schließen, wenn sie nicht als offen gilt: Ein Fenster, dessen Seite nicht lädt, meldet
+        # sich nie und würde AMweb sonst verdecken.
+        if self._z.einstellungen["monitor_zu"] or self.laeuft:
+            war_offen = bool(self._stand["offen"] or self.laeuft)
             self._stand["offen"] = None
-            self._z.eintrag.async_create_background_task(self.hass, self._raeumen(), "eafuest Monitor räumen")
+            self._z.eintrag.async_create_background_task(
+                self.hass, self._raeumen(war_offen), "eafuest Monitor räumen"
+            )
         self._z.monitor_neu()
 
-    async def _raeumen(self) -> None:
+    async def _raeumen(self, war_offen: bool) -> None:
         """Schließen und nachfassen, solange die Seite noch abgefragt wird."""
         knopf = self._z.einstellungen["monitor_zu"]
         for _ in range(12):
@@ -189,10 +194,15 @@ class Monitor:
                 try:
                     await self._druecken(knopf)
                 except HomeAssistantError as err:
-                    _LOGGER.warning("Alarmmonitor-Ansicht nicht geschlossen: %s", err)
+                    _LOGGER.log(
+                        logging.WARNING if war_offen else logging.DEBUG,
+                        "Alarmmonitor-Ansicht nicht geschlossen: %s",
+                        err,
+                    )
             await asyncio.sleep(5)
             if self._gesehen is None or self._gesehen < gedrueckt + timedelta(seconds=2):
-                self._z.hinweis_senden("Echter Alarm: Ansicht auf dem Alarmmonitor geschlossen")
+                if war_offen:
+                    self._z.hinweis_senden("Echter Alarm: Ansicht auf dem Alarmmonitor geschlossen")
                 return
         self._z.hinweis_senden(
             "Echter Alarm: Die Ansicht auf dem Alarmmonitor ließ sich nicht schließen. Bitte am PC schließen.",
@@ -223,8 +233,26 @@ class Monitor:
             self._wache = async_call_later(self.hass, 20, self._nachsehen)
         elif offen:
             self._stand["offen"] = None
+            if self._gesehen is None or self._gesehen < offen:
+                # Das Fenster ist auf, aber die Seite darin hat sich nie gemeldet: nicht stehen lassen.
+                self._z.eintrag.async_create_background_task(
+                    self.hass, self._leeres_fenster(), "eafuest leeres Fenster schließen"
+                )
         if weg >= LAEUFT:
             self._z.monitor_neu()
+
+    async def _leeres_fenster(self) -> None:
+        """Fenster schließen, das nichts anzeigt und AMweb verdecken würde."""
+        if knopf := self._z.einstellungen["monitor_zu"]:
+            try:
+                await self._druecken(knopf)
+            except HomeAssistantError as err:
+                _LOGGER.warning("Alarmmonitor-Ansicht nicht geschlossen: %s", err)
+        self._z.hinweis_senden(
+            "Die Seite auf dem Alarmmonitor-PC hat sich nicht gemeldet, das Fenster wird geschlossen. "
+            "Bitte in HASS.Agent die Adresse prüfen: Mehr, Alarmmonitor und Durchsage einrichten.",
+            rot=True,
+        )
 
     def daten(self) -> dict[str, Any]:
         """Alles für die Ansicht, ohne Melder und Telefonnummern."""
