@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "eafuest"
 NAME: Final = "EAFüSt"
-VERSION: Final = "0.4.2"
+VERSION: Final = "0.4.3"
 
 SPEICHER_VERSION: Final = 1
 

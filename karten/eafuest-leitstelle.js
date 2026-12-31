@@ -4,7 +4,7 @@
 // eafuest-anleitung.js: Anleitungen. Daten kommen aus der Integration „EAFüSt“ (GitHub Butji/eafuest).
 // Quelle: Ordner „quelle“ im Repository, zusammengesetzt mit bauen.py.
 (() => {
-const VERSION = "0.4.2";
+const VERSION = "0.4.3";
 // Gemeinsamer Teil: Einsatzliste einer Einheit mit Status und Rückmeldungen.
 // Wird von bauen.py in die externe Seite und in die Karten für Home Assistant eingesetzt.
 const EAF = (() => {
@@ -88,7 +88,8 @@ o.connect(g).connect(ton.destination); o.start(t); o.stop(t + 0.3);
 }
 return { STATUS, KURZ, FERTIG, esc, uhr, wann, id, navi, lesen, merken, marke, frage, daneben, signal, waehlen, verkleinern, bildListe, bilderFuellen, bildGross,   };
 })();
-const CSS = `.eaf { --rot: #c62828; --gruen: #2e7d32; --blau: #1565c0; --gelb: #b26a00; --grau: #5f6368; --lila: #ad1457; color: var(--eaf-text); font-size: 16px; line-height: 1.4; position: relative; }
+const CSS = `/* --eaf-o/--eaf-u: Rand unter Status- und Navigationsleiste des Geräts. In Home Assistant liefert ihn die App, auf der eigenen Seite der Browser. */
+.eaf { --eaf-o: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); --eaf-u: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)); --rot: #c62828; --gruen: #2e7d32; --blau: #1565c0; --gelb: #b26a00; --grau: #5f6368; --lila: #ad1457; color: var(--eaf-text); font-size: 16px; line-height: 1.4; position: relative; }
 .eaf *, .eaf-fenster * { box-sizing: border-box; }
 .eaf button, .eaf input, .eaf textarea, .eaf select { font: inherit; color: inherit; border: 0; }
 .eaf button { cursor: pointer; background: var(--eaf-knopf); border-radius: 14px; padding: 10px 16px; min-height: 48px; }
@@ -121,17 +122,17 @@ const CSS = `.eaf { --rot: #c62828; --gruen: #2e7d32; --blau: #1565c0; --gelb: #
 .eaf .frei { display: flex; gap: 8px; margin-bottom: 10px; } .eaf .frei input { flex: 1; min-width: 0; }
 .eaf .rueck { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; } .eaf .rueck button { text-align: left; font-size: 15px; line-height: 1.25; padding: 8px 12px; overflow-wrap: anywhere; }
 .eaf .verlauf { list-style: none; margin: 0; padding: 0; } .eaf .verlauf li { display: flex; gap: 12px; padding: 7px 0; border-top: 1px solid var(--eaf-linie); } .eaf .verlauf b { flex: none; min-width: 46px; font-variant-numeric: tabular-nums; } .eaf .verlauf span { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; } .eaf .verlauf em { color: var(--eaf-leise); font-size: 14px; } .eaf .verlauf .hinweis span { color: var(--eaf-link); font-weight: 600; }
-.eaf dialog.eaf-fenster { border: 0; border-radius: 24px; padding: 20px; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 32px); overflow-y: auto; background: var(--eaf-karte); color: var(--eaf-text); overscroll-behavior: contain; }
+.eaf dialog.eaf-fenster { border: 0; border-radius: 24px; padding: 20px; width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 32px - var(--eaf-o) - var(--eaf-u)); top: var(--eaf-o); bottom: var(--eaf-u); overflow-y: auto; background: var(--eaf-karte); color: var(--eaf-text); overscroll-behavior: contain; }
 .eaf dialog.eaf-fenster.gross { width: min(860px, calc(100vw - 24px)); }
 .eaf dialog::backdrop { background: rgba(0, 0, 0, .6); }
 .eaf .reihe { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; } .eaf .reihe > button { flex: 1 1 140px; } .eaf .stapel { display: grid; gap: 8px; margin-top: 16px; }
-.eaf .eaf-toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 5; background: var(--gruen); color: #fff; border-radius: 16px; padding: 12px 18px; max-width: calc(100vw - 32px); box-shadow: 0 4px 16px rgba(0, 0, 0, .4); } .eaf .eaf-toast.rot { background: var(--rot); }
+.eaf .eaf-toast { position: fixed; left: 50%; bottom: calc(20px + var(--eaf-u)); transform: translateX(-50%); z-index: 5; background: var(--gruen); color: #fff; border-radius: 16px; padding: 12px 18px; max-width: calc(100vw - 32px); box-shadow: 0 4px 16px rgba(0, 0, 0, .4); } .eaf .eaf-toast.rot { background: var(--rot); }
 .eaf [hidden] { display: none !important; }
 .eaf .einsatz.wartet { box-shadow: inset 0 0 0 3px var(--gelb); } .eaf .antwort { padding: 0 16px 16px; } .eaf .antwort .reihe { margin-top: 8px; } .eaf .antwort .reihe > button { flex: 1 1 100px; min-height: 60px; font-weight: 600; } .eaf .antwort > button { margin-left: 8px; }
 .eaf .sw { background: var(--gelb); color: #fff; }
 .eaf .fotos { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; } .eaf .fotos button { flex: 1 1 140px; min-height: 56px; font-weight: 600; }
 .eaf .bilder { display: grid; align-items: start; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; } .eaf .bild { padding: 0; overflow: hidden; text-align: left; font-size: 13px; } .eaf .bild img { display: block; width: 100%; aspect-ratio: 4/3; object-fit: cover; background: #000; } .eaf .bild span { display: block; padding: 6px 10px; overflow-wrap: anywhere; } .eaf .bild em { display: block; color: var(--eaf-leise); }
-.eaf dialog.gucken { width: min(1100px, calc(100vw - 16px)); padding: 12px; } .eaf dialog.gucken img { display: block; width: 100%; max-height: calc(100vh - 150px); min-height: 200px; object-fit: contain; background: #000; border-radius: 12px; }
+.eaf dialog.gucken { width: min(1100px, calc(100vw - 16px)); padding: 12px; } .eaf dialog.gucken img { display: block; width: 100%; max-height: calc(100vh - 150px - var(--eaf-o) - var(--eaf-u)); min-height: 200px; object-fit: contain; background: #000; border-radius: 12px; }
 .eaf .hilfe { background: var(--eaf-karte); border-radius: 20px; margin-bottom: 12px; line-height: 1.45; } .eaf .hilfe summary { cursor: pointer; padding: 13px 16px; font-weight: 600; list-style: none; border-radius: 20px; display: flex; gap: 10px; } .eaf .hilfe summary::-webkit-details-marker { display: none; } .eaf .hilfe summary::before { content: "?"; flex: none; width: 24px; height: 24px; line-height: 24px; text-align: center; border-radius: 12px; background: var(--blau); color: #fff; font-size: 15px; } .eaf .hilfe summary::after { content: "▾"; margin-left: auto; } .eaf .hilfe[open] summary::after { transform: rotate(180deg); }
 .eaf .hi { padding: 2px 16px 14px; } .eaf .hg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px 18px; } .eaf .hi p { margin: 2px 0 0; } .eaf .hi ul { margin: 12px 0 0; padding-left: 20px; } .eaf .hi li { margin-bottom: 6px; } .eaf .hi .hw { margin: 12px 0; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--gelb) 22%, transparent); border-left: 5px solid var(--gelb); }
 .eaf dialog .hilfe { background: var(--eaf-feld); }
@@ -204,7 +205,7 @@ return Promise.race([h.callWS({ type: befehl, ...daten }), new Promise((_, f) =>
 class Basis extends HTMLElement {
 get bf() { return this._c.bereich === "bf"; }
 einheiten(d) { return d.einheiten.filter((x) => (x.art === "bf") === this.bf); }
-setConfig(c) { this._c = { hoehe: "calc(100vh - var(--header-height, 56px))", ...c }; }
+setConfig(c) { this._c = { hoehe: "calc(100vh - var(--header-height, 56px) - var(--safe-area-inset-top, 0px) - var(--safe-area-inset-bottom, 0px))", ...c }; }
 getCardSize() { return 12; }
 getGridOptions() { return { columns: "full", rows: "auto" }; }
 set hass(h) {

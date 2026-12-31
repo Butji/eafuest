@@ -80,7 +80,7 @@ const quelle = {
 class Basis extends HTMLElement {
   get bf() { return this._c.bereich === "bf"; }
   einheiten(d) { return d.einheiten.filter((x) => (x.art === "bf") === this.bf); }
-  setConfig(c) { this._c = { hoehe: "calc(100vh - var(--header-height, 56px))", ...c }; }
+  setConfig(c) { this._c = { hoehe: "calc(100vh - var(--header-height, 56px) - var(--safe-area-inset-top, 0px) - var(--safe-area-inset-bottom, 0px))", ...c }; }
   getCardSize() { return 12; }
   getGridOptions() { return { columns: "full", rows: "auto" }; }
   set hass(h) {
