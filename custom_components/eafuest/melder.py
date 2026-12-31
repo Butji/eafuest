@@ -3,6 +3,10 @@
 Gesendet wird über die Companion-App. Die Meldung bleibt stehen, ist auch bei
 stummgeschaltetem Tablet zu hören und kommt jede Minute wieder. Die Antwort
 über die Knöpfe landet direkt beim Einsatz.
+
+Im selben Takt gehen Benachrichtigungen an die Handys, die sie auf der
+externen Seite eingeschaltet haben (siehe push.py). Das sind gewöhnliche
+Benachrichtigungen: Ein stummgeschaltetes Handy bleibt stumm.
 """
 
 from __future__ import annotations
@@ -131,7 +135,8 @@ class Melder:
     async def _takt(self, _zeit: Any = None) -> None:
         async with self._sperre:
             jetzt = dt_util.utcnow()
-            faellig: dict[str, list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]] = {}
+            # Unter „None“ stehen Einheiten ohne Tablet, die nur über Handys erreichbar sind.
+            faellig: dict[str | None, list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]] = {}
             for e in self._z.daten["einsaetze"].values():
                 if e["bf"] and self._z.daten["bf"]["pause"]:
                     continue  # unterbrochene Übung: kein Tablet ruft
@@ -145,18 +150,45 @@ class Melder:
                     ):
                         continue
                     einheit = self._z.einheit_oder_nichts(z["e"])
-                    if einheit and (geraet := self.ziel(einheit)):
+                    if einheit is None:
+                        continue
+                    geraet = self.ziel(einheit)
+                    if geraet or self._z.push.anzahl(einheit["id"]):
                         faellig.setdefault(geraet, []).append((e, z, einheit))
-            for geraet, liste in faellig.items():
-                await self._senden(geraet, liste)
+            # Erst die Tablets, damit ein träger Push-Dienst sie nicht aufhält.
+            for geraet in sorted(faellig, key=lambda g: g is None):
+                await self._senden(geraet, faellig[geraet])
 
     async def _senden(
-        self, geraet: str, liste: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]
+        self, geraet: str | None, liste: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]
     ) -> None:
-        for e, z, _ in liste:
-            nr = f"{e['id']}_{z['e']}"
-            anzahl = (z.get("meldung") or {"anzahl": 0})["anzahl"] + 1
-            ok = await self._alarm(
+        if geraet is None:
+            # Nur Handys: alle zugleich. Die Ansage gibt es nur auf Tablets.
+            await asyncio.gather(*(self._rufen(None, e, z, einheit) for e, z, einheit in liste))
+            return
+        for e, z, einheit in liste:
+            await self._rufen(geraet, e, z, einheit)
+        if len(liste) == 1:
+            e = liste[0][0]
+            ort = re.sub(r"\b\d{5}\s+", "", e["adresse"])
+            art = "Übung" if e["bf"] else "Nicht zeitkritischer Einsatz"
+            await self._ansage(geraet, f"{art}. {e['stichwort']}. {ort}. Bitte antworten.")
+        elif all(e["bf"] for e, _, _ in liste):
+            await self._ansage(geraet, f"{len(liste)} Übungseinsätze warten auf Antwort.")
+        else:
+            await self._ansage(geraet, f"{len(liste)} nicht zeitkritische Einsätze warten auf Antwort.")
+
+    async def _rufen(
+        self, geraet: str | None, e: dict[str, Any], z: dict[str, Any], einheit: dict[str, Any]
+    ) -> None:
+        """Eine Zuweisung melden: aufs Tablet, auf die Handys der Einheit oder beides."""
+        nr = f"{e['id']}_{z['e']}"
+        anzahl = (z.get("meldung") or {"anzahl": 0})["anzahl"] + 1
+
+        async def tablet() -> bool:
+            if geraet is None:
+                return False
+            return await self._alarm(
                 geraet,
                 f"{UEBUNG_VORSATZ if e['bf'] else 'EAFüSt: '}{e['stichwort']}",
                 "\n".join(
@@ -170,34 +202,36 @@ class Melder:
                     (f"EAFUEST_NEIN_{nr}", "Nicht möglich"),
                 ],
             )
-            if not self._z.wartet(z) or z not in e["zuweisungen"]:
-                # Während des Sendens wurde geantwortet oder abgezogen.
+
+        ok, handys = await asyncio.gather(tablet(), self._z.push.alarm(einheit, e, anzahl))
+        if not self._z.wartet(z) or z not in e["zuweisungen"]:
+            # Während des Sendens wurde geantwortet oder abgezogen.
+            if geraet:
                 await self._sende(geraet, "clear_notification", tag=f"eafuest_{nr}")
-                continue
-            self._z.meldung_vermerken(
-                e,
-                z,
-                {
-                    "anzahl": anzahl,
-                    "zuletzt": dt_util.utcnow().isoformat(timespec="seconds"),
-                    "ok": ok,
-                    "geraet": geraet,
-                },
-            )
-        if len(liste) == 1:
-            e = liste[0][0]
-            ort = re.sub(r"\b\d{5}\s+", "", e["adresse"])
-            art = "Übung" if e["bf"] else "Nicht zeitkritischer Einsatz"
-            await self._ansage(geraet, f"{art}. {e['stichwort']}. {ort}. Bitte antworten.")
-        elif all(e["bf"] for e, _, _ in liste):
-            await self._ansage(geraet, f"{len(liste)} Übungseinsätze warten auf Antwort.")
-        else:
-            await self._ansage(geraet, f"{len(liste)} nicht zeitkritische Einsätze warten auf Antwort.")
+            return
+        self._z.meldung_vermerken(
+            e,
+            z,
+            {
+                "anzahl": anzahl,
+                "zuletzt": dt_util.utcnow().isoformat(timespec="seconds"),
+                "ok": ok or handys > 0,
+                "geraet": geraet,
+                "push": handys,
+            },
+        )
 
     @callback
     def weg(self, e: dict[str, Any], z: dict[str, Any], zurueckgezogen: bool = False) -> None:
         """Meldung vom Bildschirm nehmen, bei zurückgezogenem Einsatz kurz Bescheid geben."""
-        if not (m := z.get("meldung")) or not m.get("geraet"):
+        if not (m := z.get("meldung")):
+            return
+        # Eine Benachrichtigung auf dem Handy lässt sich nicht still entfernen, nur ersetzen.
+        if zurueckgezogen and m.get("push") and (einheit := self._z.einheit_oder_nichts(z["e"])):
+            self.hass.async_create_background_task(
+                self._z.push.zurueck(einheit, e), "eafuest Benachrichtigung zurückgezogen"
+            )
+        if not m.get("geraet"):
             return
         tag = f"eafuest_{e['id']}_{z['e']}"
         if zurueckgezogen:
@@ -217,20 +251,32 @@ class Melder:
         self.hass.async_create_background_task(aufgabe, "eafuest Meldung entfernen")
 
     async def test(self, einheit: dict[str, Any]) -> str:
-        """Testmeldung mit Ton, Ansage und Antwortknopf."""
-        if not (geraet := self.ziel(einheit)):
-            raise HomeAssistantError(f"Für „{einheit['name']}“ ist kein Gerät gefunden")
-        nr = f"0_{einheit['id']}"
-        if not await self._alarm(
-            geraet,
-            "EAFüSt: Testmeldung",
-            "Bitte auf „Verstanden“ tippen.",
-            f"eafuest_{nr}",
-            [(f"EAFUEST_TEST_{nr}", "Verstanden")],
-        ):
-            raise HomeAssistantError(f"Die Meldung an {geraet} ließ sich nicht senden")
-        await self._ansage(geraet, "Testmeldung. Bitte bestätigen.")
-        return geraet
+        """Testmeldung: aufs Tablet mit Ton, Ansage und Antwortknopf, auf die Handys als Benachrichtigung."""
+        geraet = self.ziel(einheit)
+        angemeldet = self._z.push.anzahl(einheit["id"])
+        if not geraet and not angemeldet:
+            raise HomeAssistantError(
+                f"Für „{einheit['name']}“ ist kein Gerät gefunden und kein Handy hat Benachrichtigungen an"
+            )
+        handys = await self._z.push.test(einheit) if angemeldet else 0
+        if geraet:
+            nr = f"0_{einheit['id']}"
+            if await self._alarm(
+                geraet,
+                "EAFüSt: Testmeldung",
+                "Bitte auf „Verstanden“ tippen.",
+                f"eafuest_{nr}",
+                [(f"EAFUEST_TEST_{nr}", "Verstanden")],
+            ):
+                await self._ansage(geraet, "Testmeldung. Bitte bestätigen.")
+            elif handys:
+                geraet = None
+            else:
+                raise HomeAssistantError(f"Die Meldung an {geraet} ließ sich nicht senden")
+        elif not handys:
+            raise HomeAssistantError("Die Benachrichtigung ließ sich an kein Handy senden")
+        wort = "1 Handy" if handys == 1 else f"{handys} Handys"
+        return " und ".join(t for t in (geraet, wort if handys else None) if t)
 
     # --- Antworten -----------------------------------------------------------------------
 

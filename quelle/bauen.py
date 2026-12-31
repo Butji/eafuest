@@ -22,7 +22,7 @@ js, css, hilfe = lies("gemeinsam.js"), lies("gemeinsam.css"), lies("hilfe.js")
 extern = ZIEL / "extern"
 (extern / "seite.html").write_text(lies("seite.html"), encoding="utf-8")
 (extern / "seite.css").write_text(lies("seite.css") + css, encoding="utf-8")
-for name in ("monitor.html", "monitor.css", "monitor.js"):
+for name in ("monitor.html", "monitor.css", "monitor.js", "sw.js"):
     (extern / name).write_text(lies(name), encoding="utf-8")
 (extern / "seite.js").write_text(
     js + ohne(ohne(hilfe, "FAHRZEUG"), "LEITSTELLE") + lies("seite.js"), encoding="utf-8"

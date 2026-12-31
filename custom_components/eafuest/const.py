@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "eafuest"
 NAME: Final = "EAFüSt"
-VERSION: Final = "0.4.3"
+VERSION: Final = "0.5.0"
 
 SPEICHER_VERSION: Final = 1
 
@@ -85,6 +85,21 @@ FERTIG: Final = 9  # Zuweisung abgeschlossen
 MELDUNG_ALLE_SEKUNDEN: Final = 60
 MELDUNG_HOECHSTENS: Final = 10
 MELDUNG_ZIEL: Final = "/fahrzeug-tablet/eafuest"
+
+# Web-Push: Meldung aufs Handy über die externe Seite.
+# Nachrichten gehen nur an diese Push-Dienste (Chrome und Verwandte, Safari, Firefox, Edge).
+PUSH_DIENSTE: Final = (
+    "fcm.googleapis.com",
+    "push.apple.com",
+    "push.services.mozilla.com",
+    "notify.windows.com",
+)
+# Die Dienste verlangen eine Kontaktangabe des Absenders.
+PUSH_KONTAKT: Final = "https://github.com/Butji/eafuest"
+PUSH_GUELTIG_SEKUNDEN: Final = 12 * 3600
+PUSH_JE_EINHEIT: Final = 30
+# So oft darf ein Dienst ein Abo hintereinander ablehnen, bevor es entfernt wird.
+PUSH_FEHLER_HOECHSTENS: Final = 20
 
 BILDER_JE_EINSATZ: Final = 80
 BILDER_JE_EXTERNER_EINHEIT: Final = 25

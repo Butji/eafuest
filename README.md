@@ -7,6 +7,7 @@ Integration für Home Assistant: verteilt nicht zeitkritische Einsätze (Keller 
 - **Tablets:** zugewiesene Einsätze mit Navigation, Status 1–6 und 0, vordefinierten und eigenen Rückmeldungen. Im Funkloch werden Meldungen gespeichert und später nachgesendet.
 - **Antwortpflicht:** Bei jeder Zuweisung kommt eine kritische Meldung mit Ansage aufs Tablet (Companion-App, Android). Sie wird jede Minute wiederholt, höchstens zehnmal, bis jemand „Verstanden“, „Status 3“ oder „Nicht möglich“ antwortet. Antworten, Absagen und ausbleibende Antworten stehen im Dashboard der EAFüSt.
 - **Externe Kräfte:** eigene Seite je Einheit mit Link und Passwort, ohne HA-Konto.
+- **Benachrichtigung aufs Handy:** Wer auf dieser Seite Benachrichtigungen einschaltet, wird bei jeder Zuweisung gerufen, auch bei gesperrtem Handy und geschlossener Seite, jede Minute, bis jemand antwortet. Ohne App.
 - **AAO-Hinweis (optional):** beim Anlegen eines Einsatzes Stichwort suchen und sehen, was die Alarm- und Ausrückeordnung fordert, ebenso im Einsatz und beim Zuweisen.
 - **Bilder je Einsatz:** Foto mit der Kamera des Geräts oder aus der Galerie, am Tablet, auf der externen Seite und in der EAFüSt. Im Funkloch bleiben Bilder im Browser gespeichert und gehen später raus.
 - **Anleitungen:** eingebaut in alle Karten und in die externe Seite.
@@ -41,13 +42,26 @@ Alle Karten für Ansichten vom Typ „Panel“.
 - Sperren, neues Passwort oder neuer Link beenden offene Anmeldungen sofort.
 - Status 0 geht nur an die EAFüSt, nicht an die Leitstelle. Die Seite weist darauf hin.
 
+## Benachrichtigungen aufs Handy
+
+Die externe Seite kann Benachrichtigungen des Browsers nutzen (Web-Push). Die Einheit tippt nach der Anmeldung einmal auf „Benachrichtigungen einschalten“. In der Karte „Einheiten“ steht danach „Benachrichtigung aufs Handy“ mit der Zahl der Geräte.
+
+- Gemeldet wird im selben Takt wie auf den Tablets: bei der Zuweisung, dann jede Minute, höchstens zehnmal, bis jemand antwortet. „Erneut melden“ und „Testmeldung senden“ gehen auch an die Handys. Wird ein Einsatz abgezogen, kommt „Einsatz zurückgezogen“.
+- Auf dem Sperrbildschirm steht nur das Stichwort, ohne Meldername und Telefon, keine Adresse. Antippen öffnet die Seite.
+- Es sind gewöhnliche Benachrichtigungen. „Lautlos“ und „Nicht stören“ gelten, anders als bei der kritischen Meldung auf den Tablets. Ein ausgeschaltetes Handy oder eines ohne Netz bekommt nichts. Wer nach drei Minuten nicht geantwortet hat, steht wie bisher oben in der EAFüSt.
+- **Android:** Chrome, Firefox, Edge, Samsung Internet und andere, direkt im Browser.
+- **iPhone und iPad:** ab iOS 16.4 und nur, wenn die Seite über „Teilen“, „Zum Home-Bildschirm“ abgelegt und von dort geöffnet wird. Die Seite zeigt den Hinweis von selbst.
+- Der Weg führt über den Push-Dienst des Browsers (Google, Apple, Mozilla, Microsoft). Der Inhalt ist für das einzelne Gerät verschlüsselt (RFC 8291), der Dienst kann ihn nicht lesen. Home Assistant braucht dafür Internet und sendet nur an diese Dienste.
+- Das Schlüsselpaar, mit dem sich die Installation bei den Diensten ausweist (VAPID), entsteht beim ersten Start und liegt mit den Abos im Speicher der Integration (`.storage/eafuest`), also auch in der HA-Sicherung.
+- Ein Abo gehört zu dem Link, über den es eingeschaltet wurde. Sperren, neues Passwort oder neuer Link entfernen es, Abmelden auf dem Gerät auch. Läuft die Anmeldung nur ab, bleibt es bestehen, solange der Link gilt.
+
 ## Berufsfeuerwehrtag
 
 - Einheiten der Gruppe „BF-Tag“ gibt es nur im Übungsbereich. Sie lassen sich keinem echten Einsatz zuweisen.
 - An einer Übung können neben den Übungseinheiten die eigenen Fahrzeuge und die Außenorte teilnehmen, externe Kräfte nicht. Ein ausgewähltes Fahrzeug bekommt den Übungsalarm wie einen Einsatz aufs Tablet, mit kritischer Meldung und Antwort. Ein ausgewählter Außenort bekommt ihn auf seine Seite und, falls ein Gerät hinterlegt ist, auch dorthin. Stichwort, Meldung und Ansage tragen den Vorsatz „ÜBUNG“.
 - Alle anderen Einheiten bekommen Übungseinsätze nicht, geplante Einsätze bekommt keine. Die Sensoren zählen Übungen nicht.
 - Ist die Übung unterbrochen, ruft kein Tablet und keine Seite mehr wegen einer Übung. Beim Fortsetzen werden unbeantwortete Übungsalarme neu gemeldet.
-- Je Einheit ein Link für den Einheitsführer (Status, Rückmeldungen, Fotos) und bis zu zwölf Nur-Lese-Links. Ob ein Passwort verlangt wird, ist je Link wählbar. Ohne Passwort geht es nur hier, nie bei echten Einheiten.
+- Je Einheit ein Link für den Einheitsführer (Status, Rückmeldungen, Fotos) und bis zu zwölf Nur-Lese-Links. Benachrichtigungen aufs Handy gehen über beide. Ob ein Passwort verlangt wird, ist je Link wählbar. Ohne Passwort geht es nur hier, nie bei echten Einheiten.
 - Löst Home Assistant das Ereignis `fe2_alarm` aus (echter Alarm), wird die Übung unterbrochen: Geplantes wird nicht alarmiert, automatische Durchsagen bleiben zehn Minuten aus.
 - „BF-Tag beenden“ sperrt alle Links der Übungseinheiten.
 
@@ -93,4 +107,4 @@ Außenorte können je Fahrzeug angelegt sein („Marxgrün 43/1“, „Marxgrün
 
 ## Entwicklung
 
-Die Oberfläche liegt in `quelle/` und wird mit `python3 quelle/bauen.py` zusammengesetzt. Tests: `pip install pytest pypdf reportlab`, dann `pytest tests` (mit Python 3.14 und installiertem Home Assistant).
+Die Oberfläche liegt in `quelle/` und wird mit `python3 quelle/bauen.py` zusammengesetzt. Tests: `pip install pytest pypdf reportlab`, dann `pytest tests` (mit Python 3.14 und installiertem Home Assistant). `quelle/sw.js` ist der Service Worker der externen Seite, er zeigt die Benachrichtigungen an.

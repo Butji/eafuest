@@ -4,7 +4,7 @@
 // eafuest-anleitung.js: Anleitungen. Daten kommen aus der Integration „EAFüSt“ (GitHub Butji/eafuest).
 // Quelle: Ordner „quelle“ im Repository, zusammengesetzt mit bauen.py.
 (() => {
-const VERSION = "0.4.3";
+const VERSION = "0.5.0";
 // Gemeinsamer Teil: Einsatzliste einer Einheit mit Status und Rückmeldungen.
 // Wird von bauen.py in die externe Seite und in die Karten für Home Assistant eingesetzt.
 const EAF = (() => {

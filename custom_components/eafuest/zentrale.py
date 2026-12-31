@@ -56,6 +56,7 @@ from .durchsage import Durchsage, ansagetext
 from .melder import Melder
 from .monitor import Monitor
 from .protokoll import Protokoll, lies_protokoll, ort_aus, ort_der_einheit
+from .push import Push
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -134,6 +135,7 @@ class Zentrale:
         self.nachlesen: Callable[[int], Awaitable[dict[str, int]]] | None = None
         self.postfach_ende: Callable[[], Awaitable[None]] | None = None
         self.melder = Melder(hass, self)
+        self.push = Push(hass, self)
         self.bilder = Bilder(hass)
         self.adressen = Adressen(hass)
         self.adressen.geaendert = lambda: self._sende(
@@ -174,6 +176,10 @@ class Zentrale:
             for z in e["zuweisungen"]:
                 # Vor Version 0.2 gab es keine Antwort. Dafür soll jetzt kein Tablet Alarm geben.
                 z.setdefault("antwort", {"art": "ja", "zeit": z["seit"], "von": "vor dem Update"})
+        # Neu in Version 0.5: Benachrichtigungen aufs Handy. Das Schlüsselpaar bleibt für immer dasselbe,
+        # sonst müssten alle Geräte die Benachrichtigungen neu einschalten.
+        if "push" not in daten:
+            daten["push"] = Push.neu()
         self.daten = daten
         self._bei_tablets = {e["id"] for e in daten["einsaetze"].values() if self._fuer_tablets(e)}
 
@@ -306,6 +312,8 @@ class Zentrale:
             rein = {k: v for k, v in e.items() if k not in ("zugang", "lese")}
             rein["meldet_an"] = self.melder.ziel(e)
             if dispo:
+                # Wie viele Handys über die externe Seite Benachrichtigungen bekommen
+                rein["push"] = self.push.anzahl(e["id"])
                 rein["lese"] = [zeigen(z) for z in e["lese"]]
                 if z := e.get("zugang"):
                     rein["zugang"] = zeigen(z)
@@ -679,8 +687,10 @@ class Zentrale:
         z = next((z for z in e["zuweisungen"] if z["e"] == einheit_id), None)
         if z is None or not self.wartet(z):
             raise Fehler("Diese Einheit hat schon geantwortet")
-        if self.melder.ziel(self._einheit(einheit_id)) is None:
-            raise Fehler("Für diese Einheit ist kein Gerät hinterlegt")
+        if self.melder.ziel(self._einheit(einheit_id)) is None and not self.push.anzahl(einheit_id):
+            raise Fehler(
+                "Für diese Einheit ist kein Gerät hinterlegt und kein Handy hat Benachrichtigungen an"
+            )
         z["meldung"] = None
         self._einsatz_neu(e)
         self.melder.anstossen()
@@ -1315,8 +1325,31 @@ class Zentrale:
         return e
 
     async def testmeldung(self, kennung: str) -> str:
-        """Testmeldung an das Gerät der Einheit."""
+        """Testmeldung an das Gerät der Einheit und an ihre Handys."""
         return await self.melder.test(self._einheit(kennung))
+
+    # --- Benachrichtigungen aufs Handy -------------------------------------------------
+
+    @callback
+    def push_an(self, wer: Zugriff, abo: Any) -> None:
+        """Ein angemeldetes Gerät schaltet Benachrichtigungen ein."""
+        try:
+            anders = self.push.an(wer, abo)
+        except ValueError as err:
+            raise Fehler(str(err)) from err
+        if anders:
+            self.push_geaendert()
+
+    @callback
+    def push_aus(self, wer: Zugriff, endpunkt: str) -> None:
+        """Ein Gerät schaltet sie wieder aus."""
+        if self.push.aus(wer, endpunkt):
+            self.push_geaendert()
+
+    @callback
+    def push_geaendert(self) -> None:
+        """Speichern und der EAFüSt zeigen, welche Einheit jetzt aufs Handy erreichbar ist."""
+        self._einheiten_neu()
 
     def _name_pruefen(self, name: Any, ausser: str | None = None) -> str:
         rein = _kurz(name, 60)
@@ -1486,12 +1519,16 @@ class Zentrale:
         self._einheiten_neu()
 
     def _abmelden(self, kennung: str, lese: str | None | bool = True) -> None:
-        """Anmeldungen beenden: alle der Einheit oder nur die eines Links."""
+        """Anmeldungen beenden: alle der Einheit oder nur die eines Links.
+
+        Mit der Anmeldung enden auch die Benachrichtigungen aufs Handy, die darüber eingeschaltet wurden.
+        """
         self.daten["sitzungen"] = {
             k: s
             for k, s in self.daten["sitzungen"].items()
             if s["e"] != kennung or (lese is not True and s.get("l") != lese)
         }
+        self.push.abmelden(kennung, lese)
 
     def zugriff(self, token: str) -> Zugriff | None:
         """Einheit zu einem gültigen Link."""
@@ -1625,6 +1662,8 @@ class Zentrale:
             "offen": wer.offen,
             "pause": bool(self.daten["bf"]["pause"])
             and (einheit["art"] == ART_BF or any(x["uebung"] for x in einsaetze)),
+            # Schlüssel, den der Browser zum Einschalten der Benachrichtigungen braucht
+            "push": self.push.oeffentlich,
         }
         aus["summe"] = hashlib.sha256(json.dumps(aus, sort_keys=True).encode()).hexdigest()[:16]
         return aus

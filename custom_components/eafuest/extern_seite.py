@@ -11,6 +11,7 @@ import asyncio
 from http import HTTPStatus
 import logging
 from pathlib import Path
+import re
 import time
 from typing import Any
 
@@ -33,7 +34,8 @@ KOPF = {
     "Cache-Control": "no-store",
     "Content-Security-Policy": (
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
-        "img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        "img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; "
+        "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     ),
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
@@ -46,7 +48,12 @@ _ARTEN = {
     "monitor.js": "text/javascript",
     "monitor.css": "text/css",
     "symbol.png": "image/png",
+    "symbol2.png": "image/png",
+    "sw.js": "text/javascript",
 }
+_BILDER = {"symbol.png": "icon.png", "symbol2.png": "icon@2x.png"}
+# So sehen die Links aus, die die EAFüSt vergibt. Nur solche kommen in die Seite und in die App-Angaben.
+_LINK = re.compile(r"[A-Za-z0-9_-]{20,64}")
 
 
 class Bremse:
@@ -85,14 +92,15 @@ def _dateien() -> dict[str, bytes]:
     aus = {
         name: (ordner / name).read_bytes()
         for name in ("seite.html", "monitor.html", *_ARTEN)
-        if name != "symbol.png"
+        if name not in _BILDER
     }
-    aus["symbol.png"] = (Path(__file__).parent / "brand" / "icon.png").read_bytes()
+    for name, datei in _BILDER.items():
+        aus[name] = (Path(__file__).parent / "brand" / datei).read_bytes()
     return aus
 
 
 class SeiteView(HomeAssistantView):
-    """Die leere Seite. Sie ist für jeden Link gleich und enthält keine Daten."""
+    """Die leere Seite. Sie enthält keine Daten, nur den Verweis auf die App-Angaben zum eigenen Link."""
 
     url = f"/{DOMAIN}/{{link}}"
     name = f"{DOMAIN}:seite"
@@ -103,7 +111,51 @@ class SeiteView(HomeAssistantView):
 
     async def get(self, request: web.Request, link: str) -> web.Response:
         """Seite ausliefern."""
-        return web.Response(body=self._seite, content_type="text/html", charset="utf-8", headers=KOPF)
+        app = (
+            f'<link rel="manifest" href="/{DOMAIN}/{link}/app.webmanifest">'.encode()
+            if _LINK.fullmatch(link)
+            else b""
+        )
+        return web.Response(
+            body=self._seite.replace(b"__APP__", app), content_type="text/html", charset="utf-8", headers=KOPF
+        )
+
+
+class AppView(HomeAssistantView):
+    """Angaben, mit denen sich die Seite auf den Startbildschirm legen lässt.
+
+    Das iPhone liefert Benachrichtigungen nur an Seiten, die so abgelegt sind. Die Antwort
+    ist für jeden Link gleich aufgebaut und verrät nicht, ob es ihn gibt.
+    """
+
+    url = f"/{DOMAIN}/{{link}}/app.webmanifest"
+    name = f"{DOMAIN}:app"
+    requires_auth = False
+
+    async def get(self, request: web.Request, link: str) -> web.Response:
+        """App-Angaben ausliefern."""
+        if not _LINK.fullmatch(link):
+            raise web.HTTPNotFound
+        start = f"/{DOMAIN}/{link}"
+        return web.json_response(
+            {
+                "name": "EAFüSt Einsätze",
+                "short_name": "EAFüSt",
+                "lang": "de",
+                "id": start,
+                "start_url": start,
+                "scope": start,
+                "display": "standalone",
+                "background_color": "#111317",
+                "theme_color": "#111317",
+                "icons": [
+                    {"src": f"/{DOMAIN}-datei/symbol.png", "sizes": "256x256", "type": "image/png"},
+                    {"src": f"/{DOMAIN}-datei/symbol2.png", "sizes": "512x512", "type": "image/png"},
+                ],
+            },
+            content_type="application/manifest+json",
+            headers=KOPF,
+        )
 
 
 class DateiView(HomeAssistantView):
@@ -120,11 +172,11 @@ class DateiView(HomeAssistantView):
         """Datei ausliefern."""
         if name not in _ARTEN:
             raise web.HTTPNotFound
-        return web.Response(
-            body=self._dateien[name],
-            content_type=_ARTEN[name],
-            headers={**KOPF, "Cache-Control": "public, max-age=3600"},
-        )
+        kopf = {**KOPF, "Cache-Control": "public, max-age=3600"}
+        if name == "sw.js":
+            # Der Service Worker zeigt die Benachrichtigungen. Er liegt hier, gilt aber für die Seite des Links.
+            kopf |= {"Cache-Control": "no-cache", "Service-Worker-Allowed": f"/{DOMAIN}/"}
+        return web.Response(body=self._dateien[name], content_type=_ARTEN[name], headers=kopf)
 
 
 class ApiView(HomeAssistantView):
@@ -178,6 +230,16 @@ class ApiView(HomeAssistantView):
             if daten.get("summe") == stand["summe"]:
                 return self._antwort({"unveraendert": True})
             return self._antwort(stand)
+        # Benachrichtigungen aufs Handy ein- und ausschalten, auch über Nur-Lese-Links.
+        if aktion == "push_an":
+            try:
+                z.push_an(wer, daten.get("abo"))
+            except Fehler as err:
+                return self._antwort({"fehler": str(err)}, HTTPStatus.CONFLICT)
+            return self._antwort({"ok": True})
+        if aktion == "push_aus":
+            z.push_aus(wer, str(daten.get("endpunkt"))[:1000])
+            return self._antwort({"ok": True})
         if aktion in ("melden", "bild_loeschen") and wer.lesen:
             return self._antwort({"fehler": "Über diesen Link lässt sich nichts melden"}, HTTPStatus.CONFLICT)
         if aktion == "melden":
@@ -265,6 +327,7 @@ async def anmelden(hass: HomeAssistant) -> None:
     """Adressen einmalig anmelden."""
     dateien = await hass.async_add_executor_job(_dateien)
     hass.http.register_view(SeiteView(dateien))
+    hass.http.register_view(AppView())
     hass.http.register_view(DateiView(dateien))
     hass.http.register_view(ApiView())
     monitor_seite.anmelden(hass, dateien)
